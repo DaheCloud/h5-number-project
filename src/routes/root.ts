@@ -10,7 +10,7 @@ export default [
     path: '/num-chose',
     component: () => import('@/views/num-chose/index.vue'),
     meta: {
-      title: '数字选择'
+      title: '选号助手'
     }
   },
   {
@@ -32,11 +32,15 @@ export default [
     path: '/filter-numbers',
     component: () => import('@/views/filter-numbers/index.vue'),
     meta: {
-      title: '筛选号码'
+      title: '筛选结果'
     }
   },
   {
     path: '/',
+    redirect: '/home'
+  },
+  {
+    path: '/:pathMatch(.*)*',
     redirect: '/home'
   },
 ]

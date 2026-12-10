@@ -1,9 +1,13 @@
 <script setup lang="ts">
 defineOptions({ name: 'ConditionFilter' })
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { lotteryDataService } from '@/services/lotteryData'
 import { computeRanking } from '@/utils/zodiac'
 import { confirmDialog, toast } from '@/utils/feedback'
+import { useWorkbenchStore } from '@/stores/workbench'
+
+const router = useRouter()
 
 type ConditionGroup = { conditions: string[]; zodiacs: string[] }
 type ConditionOptionGroup = { key: string; title: string; items: string[] }
@@ -81,6 +85,30 @@ function togglePanel(key: string) {
 }
 
 defineExpose({ refresh: () => { selectedConditions.value = []; selectedZodiacs.value = []; toast('已刷新条件筛选') } })
+
+/**
+ * 把已添加的条件组带入结果页
+ * 生肖属性（如"家禽""天肖"）映射到 zodiacLink 维度，具体生肖映射到 zodiac 维度
+ */
+function sendToWorkbench() {
+  const attrs = Array.from(new Set(groups.value.flatMap(g => g.conditions)))
+  const zodiacs = Array.from(new Set(groups.value.flatMap(g => g.zodiacs)))
+
+  if (attrs.length === 0 && zodiacs.length === 0) {
+    toast('请先添加至少一组')
+    return
+  }
+
+  useWorkbenchStore().importPayload({
+    include: {
+      ...(attrs.length > 0 ? { zodiacLink: attrs } : {}),
+      ...(zodiacs.length > 0 ? { zodiac: zodiacs } : {}),
+    },
+  }, 'merge')
+
+  toast(`已带入 ${attrs.length + zodiacs.length} 个条件`, 'success')
+  router.push('/filter-numbers')
+}
 </script>
 
 <template>
@@ -97,6 +125,7 @@ defineExpose({ refresh: () => { selectedConditions.value = []; selectedZodiacs.v
           <button class="btn btn-sm btn-outline btn-secondary" @click="copySelected">复制</button>
           <button class="btn btn-sm btn-ghost" @click="clearCurrent">清空</button>
           <button class="btn btn-sm btn-primary" @click="confirmGroup">确认本组</button>
+          <button class="btn btn-sm btn-soft btn-primary ml-auto" @click="sendToWorkbench">带入结果页</button>
         </div>
       </div>
 

@@ -7,6 +7,9 @@ const baseUrl = import.meta.env.VITE_BASE_URL
 const router = createRouter({
   history: createWebHashHistory(baseUrl),
   routes,
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition ?? { top: 0 }
+  },
 })
 
 router.beforeEach((to, _from, next) => {

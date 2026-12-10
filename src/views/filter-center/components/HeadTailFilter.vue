@@ -1,7 +1,11 @@
 <script setup lang="ts">
 defineOptions({ name: 'HeadTailFilter' })
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { confirmDialog, toast } from '@/utils/feedback'
+import { useWorkbenchStore } from '@/stores/workbench'
+
+const router = useRouter()
 
 const activeTab = ref<'head' | 'tail'>('head')
 const heads = [0, 1, 2, 3, 4]
@@ -55,6 +59,26 @@ const ranking = computed(() => {
 })
 
 defineExpose({ refresh: () => { selectedHeads.value = []; selectedUnits.value = []; toast('已刷新头尾筛选') } })
+
+/** 把已添加的组带入结果页：头数与尾数各自作为正选条件 */
+function sendToWorkbench() {
+  const heads = Array.from(new Set(groupsHead.value.flat())).map(n => `${n}头`)
+  const tails = Array.from(new Set(groupsUnit.value.flat())).map(n => `${n}尾`)
+
+  if (heads.length === 0 && tails.length === 0) {
+    toast('请先添加至少一组')
+    return
+  }
+
+  useWorkbenchStore().importPayload({
+    include: {
+      ...(heads.length > 0 ? { head: heads } : {}),
+      ...(tails.length > 0 ? { tail: tails } : {}),
+    },
+  }, 'merge')
+  toast(`已带入 ${heads.length + tails.length} 个条件`, 'success')
+  router.push('/filter-numbers')
+}
 </script>
 
 <template>
@@ -71,6 +95,7 @@ defineExpose({ refresh: () => { selectedHeads.value = []; selectedUnits.value = 
           <button class="btn btn-sm btn-outline btn-secondary" @click="copySelected">复制</button>
           <button class="btn btn-sm btn-ghost" @click="clearCurrent">清空</button>
           <button class="btn btn-sm btn-primary" @click="confirmGroup">确认本组</button>
+          <button class="btn btn-sm btn-soft btn-primary ml-auto" @click="sendToWorkbench">带入结果页</button>
         </div>
       </div>
 

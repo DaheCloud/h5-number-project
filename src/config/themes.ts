@@ -7,6 +7,8 @@ export interface ThemePreset {
   id: string
   name: string
   description: string
+  /** 明暗模式，用于同步浏览器原生控件（滚动条、表单、自动填充） */
+  mode: 'dark' | 'light'
   /** 页面底色（独立于 base-100） */
   pageBg: string
   /** FlyonUI 主题变量 */
@@ -18,6 +20,7 @@ export const themePresets: ThemePreset[] = [
     id: 'midnight-graphite',
     name: '午夜石墨风',
     description: '极深石墨黑底 + 冷青色高亮，高对比度夜间专注模式',
+    mode: 'dark',
     pageBg: '#0f0f10',
     vars: {
       '--color-base-100': '#1a1a1c',          /* 卡片/容器深底 */
@@ -28,7 +31,7 @@ export const themePresets: ThemePreset[] = [
       '--color-primary-content': '#0f0f10',   /* 冷青上配深字 */
       '--color-accent': '#4dd0e1',            /* 强调色：冷青 */
       '--color-accent-content': '#0f0f10',
-      '--color-secondary': '#808080',         /* 次要色：低亮灰（未选中导航） */
+      '--color-secondary': '#a1a1aa',         /* 次要色：中性灰（暗底上次要文字可读） */
       '--color-secondary-content': '#ffffff',
       '--color-neutral': '#262626',           /* 中性色：炭灰（按钮底） */
       '--color-neutral-content': '#4dd0e1',   /* 炭灰上配冷青文字 */
@@ -47,6 +50,7 @@ export const themePresets: ThemePreset[] = [
     id: 'linear-zinc',
     name: '极简墨黑风',
     description: 'Zinc 锌灰炭黑渐进层级，Linear 暗黑模式，克制聚焦',
+    mode: 'dark',
     pageBg: '#09090b',
     vars: {
       '--color-base-100': '#18181b',          /* Zinc-900 卡片/数字球面板底 */
@@ -57,7 +61,7 @@ export const themePresets: ThemePreset[] = [
       '--color-primary-content': '#09090b',   /* 纯白上配黑字 */
       '--color-accent': '#fafafa',            /* 强调色：纯白 */
       '--color-accent-content': '#09090b',
-      '--color-secondary': '#71717a',         /* Zinc-500 烟灰（未选导航/辅助文本） */
+      '--color-secondary': '#a1a1aa',         /* Zinc-400 烟灰（未选导航/辅助文本） */
       '--color-secondary-content': '#fafafa',
       '--color-neutral': '#27272a',           /* Zinc-800 暗色按钮底 */
       '--color-neutral-content': '#fafafa',
@@ -76,6 +80,7 @@ export const themePresets: ThemePreset[] = [
     id: 'emerald-light',
     name: '翠绿浅色风',
     description: '浅色背景 + 翠绿主色，清爽简洁',
+    mode: 'light',
     pageBg: '#f3f4f6',
     vars: {
       '--color-base-100': '#ffffff',
@@ -104,6 +109,7 @@ export const themePresets: ThemePreset[] = [
     id: 'vercel-slate',
     name: '科技板岩灰风',
     description: '冷调蓝灰底 + 冰蓝高亮，Vercel 风格冷峻科技感',
+    mode: 'dark',
     pageBg: '#0b0f19',
     vars: {
       '--color-base-100': '#1e293b',          /* Slate-800 卡片/容器底 */
@@ -114,7 +120,7 @@ export const themePresets: ThemePreset[] = [
       '--color-primary-content': '#0b0f19',   /* 冰蓝上配深字 */
       '--color-accent': '#38bdf8',            /* 强调色：冰蓝 */
       '--color-accent-content': '#0b0f19',
-      '--color-secondary': '#64748b',         /* Slate-500 雾霾蓝灰（未选导航/辅助文本） */
+      '--color-secondary': '#94a3b8',         /* Slate-400 雾霾蓝灰（未选导航/辅助文本） */
       '--color-secondary-content': '#e0f2fe',
       '--color-neutral': '#334155',           /* Slate-700 暗色按钮底 */
       '--color-neutral-content': '#e0f2fe',

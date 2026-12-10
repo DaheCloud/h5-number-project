@@ -22,6 +22,8 @@ module.exports = {
         /^\.navbar/, /^\.overlay/, /^\.divider/, /^\.chat/,
         /^\.u-chip/, /^\.u-card/, /^\.u-num/,
         /^\.z-num/, /^\.tag/, /^\.chip/, /^\.num-btn/,
+        /* filter-numbers 工作台：固定像素布局，不参与 vw 换算 */
+        /^\.wb-/,
       ],
     },
   },

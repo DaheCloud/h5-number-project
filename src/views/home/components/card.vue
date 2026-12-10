@@ -12,7 +12,7 @@
 <template>
   <article class="card" :style="{ '--card-delay': `${index * 80}ms` }">
     <RouterLink :to="item.path" class="card-link">
-      <div class="card-index">0{{ index + 1 }}</div>
+      <div class="card-index">{{ String(index + 1).padStart(2, '0') }}</div>
       <h3 class="card-title">{{ item.title }}</h3>
       <p class="card-description">{{ item.description }}</p>
       <p v-if="item.hint" class="card-hint">{{ item.hint }}</p>

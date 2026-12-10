@@ -21,6 +21,8 @@ export const useThemeStore = defineStore('theme', () => {
     const root = document.documentElement
     // 设置 data-theme 属性（FlyonUI 需要）
     root.setAttribute('data-theme', 'light')
+    // 同步浏览器原生控件配色（滚动条、输入框、自动填充）
+    root.style.setProperty('color-scheme', preset.mode)
     // 覆盖 CSS 变量
     for (const [key, value] of Object.entries(preset.vars)) {
       root.style.setProperty(key, value)
@@ -28,6 +30,14 @@ export const useThemeStore = defineStore('theme', () => {
     // 页面底色
     root.style.setProperty('--page-bg', preset.pageBg)
     document.body.style.backgroundColor = preset.pageBg
+    // 移动端状态栏/浏览器工具栏配色
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.name = 'theme-color'
+      document.head.appendChild(meta)
+    }
+    meta.content = preset.pageBg
   }
 
   /** 切换主题 */
@@ -37,17 +47,27 @@ export const useThemeStore = defineStore('theme', () => {
     currentThemeId.value = themeId
     currentTheme.value = preset
     applyTheme(preset)
-    localStorage.setItem(STORAGE_KEY, themeId)
+    try {
+      localStorage.setItem(STORAGE_KEY, themeId)
+    } catch {
+      // 隐私模式下 localStorage 可能不可写，主题仍在当前会话生效
+    }
   }
 
-  /** 从 localStorage 恢复 */
+  /** 从 localStorage 恢复（在应用挂载前调用） */
   function initTheme() {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (saved) {
-      setTheme(saved)
-    } else {
-      applyTheme(DEFAULT_PRESET)
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY)
+      if (saved && themePresets.some(p => p.id === saved)) {
+        setTheme(saved)
+        return
+      }
+    } catch {
+      // 忽略读取失败，回退默认主题
     }
+    currentThemeId.value = DEFAULT_PRESET.id
+    currentTheme.value = DEFAULT_PRESET
+    applyTheme(DEFAULT_PRESET)
   }
 
   return {

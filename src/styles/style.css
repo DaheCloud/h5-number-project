@@ -10,10 +10,10 @@
  *
  * 语义类速查：
  *   背景层级：bg-base-100（卡片深底）→ bg-base-200（炭灰次背景）→ 页面底色 #0F0F10
- *   文字层级：text-base-content（纯白正文）→ text-secondary（低亮灰）
+ *   文字层级：text-base-content（纯白正文）→ text-secondary（中性灰）
  *   边框层级：border-base-300（常规）→ border-base-200（弱描边）
  *   主色系列：text-primary（冷青高亮）/ bg-primary / bg-primary/10
- *   波色系列：红波=error（深红宝石）/ 绿波=success（深青绿）/ 蓝波=info（深青绿）
+ *   波色系列：红波=error（深红宝石）/ 绿波=success（深青绿）/ 蓝波=info（深海蓝）
  *   过滤器：bg-neutral（炭灰按钮）/ 选中态 text-primary（冷青点亮）
  */
 @plugin "flyonui/theme" {
@@ -30,15 +30,15 @@
   --color-accent: #4dd0e1;
   --color-accent-content: #0f0f10;
   /* 次要色：低亮灰（未选中导航） */
-  --color-secondary: #808080;
+  --color-secondary: #a1a1aa;
   --color-secondary-content: #ffffff;
   /* 中性色：炭灰（按钮底） */
   --color-neutral: #262626;
   --color-neutral-content: #4dd0e1;
-  /* 语义色（波色：红波=深红宝石 / 绿波&蓝球统一=深青绿） */
+  /* 语义色（波色：红波 / 绿波 / 蓝波三色独立可辨） */
   --color-success: #00897b;           /* 绿波：深青绿 */
   --color-success-content: #ffffff;
-  --color-info: #00897b;              /* 蓝波：深青绿（与绿波统一） */
+  --color-info: #1565c0;              /* 蓝波：深海蓝 */
   --color-info-content: #ffffff;
   --color-warning: #ffa726;
   --color-warning-content: #0f0f10;
@@ -69,12 +69,12 @@
   --control-h-lg: 40px;
   --control-h-xl: 44px;
 
-  /* —— 阴影 —— */
-  --shadow-soft: 0 2px 8px rgba(15, 23, 42, 0.05);
-  --shadow-card: 0 6px 14px rgba(15, 23, 42, 0.06);
-  --shadow-hover: 0 10px 22px rgba(15, 23, 42, 0.1);
-  --shadow-button: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-drawer: 0 -8px 30px rgba(0, 0, 0, 0.12);
+  /* —— 阴影：黑色基底，深浅主题下都能形成层级 —— */
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.12);
+  --shadow-card: 0 6px 14px rgba(0, 0, 0, 0.2);
+  --shadow-hover: 0 10px 22px rgba(0, 0, 0, 0.28);
+  --shadow-button: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-drawer: 0 -8px 30px rgba(0, 0, 0, 0.4);
 
   /* —— 间距 —— */
   --space-1: 4px;
@@ -90,9 +90,16 @@
 }
 
 /* ——— 页面底色（通过 --page-bg 变量动态切换） ———
- * 由 stores/theme.ts 在运行时设置，默认值为柔和自然风。
+ * 由 stores/theme.ts 在运行时设置，默认值为午夜石墨风。
  */
 @layer base {
+  :root {
+    /* 波色文字：与正文色混合，深色主题自动提亮、浅色主题自动加深 */
+    --color-wave-red-text: color-mix(in srgb, var(--color-error) 60%, var(--color-base-content));
+    --color-wave-green-text: color-mix(in srgb, var(--color-success) 60%, var(--color-base-content));
+    --color-wave-blue-text: color-mix(in srgb, var(--color-info) 60%, var(--color-base-content));
+  }
+
   html, body {
     background-color: var(--page-bg, #0f0f10);
   }
@@ -101,11 +108,15 @@
 /* 全局排版 */
 html {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 *, *::before, *::after {
   box-sizing: inherit;
 }
 
+html {
+  color-scheme: dark; /* 默认主题为深色，由 stores/theme.ts 按预设覆盖 */
+}
 html, body {
   font-family:
     "PingFang SC",
@@ -117,14 +128,13 @@ html, body {
     system-ui,
     -apple-system,
     sans-serif;
-  color-scheme: light;
   color: var(--color-base-content);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 #app {
-  width: 100vw;
+  width: 100%;
   min-height: 100vh;
 }
 
@@ -162,8 +172,16 @@ html, body {
 }
 .u-btn:hover { transform: translateY(-1px); }
 .u-btn:active { transform: translateY(0); }
-.u-btn-primary { background: var(--color-primary); color: var(--color-primary-content); }
-.u-btn-danger { background: var(--color-base-100); color: var(--color-error); border-color: var(--color-base-300); }
+.u-btn-primary {
+  background: var(--color-primary);
+  color: var(--color-primary-content);
+  border-color: var(--color-primary);
+}
+.u-btn-primary:hover {
+  background: color-mix(in srgb, var(--color-primary) 85%, #000);
+  border-color: color-mix(in srgb, var(--color-primary) 85%, #000);
+}
+.u-btn-danger { background: var(--color-base-100); color: var(--color-wave-red-text); border-color: var(--color-base-300); }
 .u-btn-ghost { background: var(--color-base-100); border-color: var(--color-base-300); }
 .u-btn-sm { height: var(--control-h-sm); padding: 0 10px; font-size: 12px; }
 
@@ -220,6 +238,17 @@ html, body {
   letter-spacing: -0.02em;
 }
 
+/* 波色文字：在深色主题下自动提亮，避免红/绿/蓝小字对比度不足 */
+.wave-text-red {
+  color: var(--color-wave-red-text);
+}
+.wave-text-green {
+  color: var(--color-wave-green-text);
+}
+.wave-text-blue {
+  color: var(--color-wave-blue-text);
+}
+
 /* 隐藏滚动条 */
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .scrollbar-hide { scrollbar-width: none; }
@@ -242,10 +271,6 @@ html, body {
   color: var(--color-primary-content);
   border-color: var(--color-primary);
 }
-
-/* 主按钮 */
-.u-btn-primary { background: var(--color-primary); color: var(--color-primary-content); border-color: var(--color-primary); }
-.u-btn-primary:hover { background: color-mix(in srgb, var(--color-primary) 85%, #000); border-color: color-mix(in srgb, var(--color-primary) 85%, #000); }
 
 /* 表单输入 */
 .theme-input {
@@ -358,7 +383,7 @@ html, body {
 .btn.btn-error,
 .btn.btn-soft.btn-error {
   background-color: color-mix(in srgb, var(--color-error) 15%, transparent);
-  color: var(--color-error);
+  color: var(--color-wave-red-text);
   border-color: color-mix(in srgb, var(--color-error) 30%, transparent);
 }
 .btn.btn-error:hover,
@@ -382,4 +407,16 @@ html, body {
 .toggle.toggle-primary[aria-checked="true"] {
   background-color: var(--color-primary);
   border-color: var(--color-primary);
+}
+
+/* 尊重系统“减少动态效果”设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

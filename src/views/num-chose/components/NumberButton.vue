@@ -69,19 +69,19 @@ function onClick() {
 .num-btn.color-red {
   background-color: var(--color-base-100);
   border-color: color-mix(in srgb, var(--color-error) 30%, transparent);
-  color: var(--color-error);
+  color: var(--color-wave-red-text);
 }
 
 .num-btn.color-green {
   background-color: var(--color-base-100);
   border-color: color-mix(in srgb, var(--color-success) 30%, transparent);
-  color: var(--color-success);
+  color: var(--color-wave-green-text);
 }
 
 .num-btn.color-blue {
   background-color: var(--color-base-100);
   border-color: color-mix(in srgb, var(--color-info) 30%, transparent);
-  color: var(--color-info);
+  color: var(--color-wave-blue-text);
 }
 
 /* 选中态：填充波色 + 白色文字 */

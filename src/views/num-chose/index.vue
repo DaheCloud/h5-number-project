@@ -1,10 +1,14 @@
 ﻿<script setup lang="ts">
 defineOptions({ name: 'NumChosePage' })
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import NumberButton from './components/NumberButton.vue'
 import { lotteryDataService, type ZodiacKey, type WuxingKey } from '@/services/lotteryData'
 import { toast } from '@/utils/feedback'
 import { getFilterIds } from '@/utils/numberMatcher'
+import { useWorkbenchStore } from '@/stores/workbench'
+
+const router = useRouter()
 
 // 手动输入弹窗状态
 const showManualInputDialog = ref(false)
@@ -37,7 +41,7 @@ function handleManualInputConfirm() {
 // 页面状态
 const activeTab = ref<'number' | 'zodiac' | 'five' | 'condition'>('number')
 const selectedNumbers = ref<number[]>([])
-const sortOrder = ref<'asc' | 'desc' | 'none'>('none')
+const sortOrder = ref<'asc' | 'desc'>('asc')
 
 const tabs: { key: 'number' | 'zodiac' | 'five' | 'condition'; label: string; icon: string }[] = [
   { key: 'number', label: '数字选号', icon: 'icon-[tabler--apps]' },
@@ -208,9 +212,9 @@ watch([includeConditionOptions, excludeConditionOptions], () => {
 const conditionHitPreview = computed(() => conditionHitNumbers.value.slice(0, 20))
 function waveHitClass(id: number): string {
   const w = recordById.value.get(id)?.wave.key
-  if (w === 'red') return 'bg-error/10 text-error border-error/30'
-  if (w === 'green') return 'bg-success/10 text-success border-success/30'
-  if (w === 'blue') return 'bg-info/10 text-info border-info/30'
+  if (w === 'red') return 'bg-error/10 wave-text-red border-error/30'
+  if (w === 'green') return 'bg-success/10 wave-text-green border-success/30'
+  if (w === 'blue') return 'bg-info/10 wave-text-blue border-info/30'
   return 'bg-primary/10 text-primary border-primary/30'
 }
 function copyConditionHit() {
@@ -254,7 +258,7 @@ const STORAGE_KEY = 'num-chose-state'
 async function saveAndCopy() {
   const payload = { selectedNumbers: selectedNumbers.value, selectedZodiacs: selectedZodiacs.value, stickySelected: stickySelected.value }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)) } catch {}
-  const text = selectedNumbers.value.map(pad2).join('.')
+  const text = getSortedNumbers().map(pad2).join('.')
   if (!text) { toast('暂无可复制的号码'); return }
   try { await navigator.clipboard.writeText(text); toast('已复制号码,并保存') } catch {}
 }
@@ -268,37 +272,51 @@ onMounted(() => {
 })
 
 function getSortedNumbers() { const sorted = [...selectedNumbers.value]; sortOrder.value === 'asc' ? sorted.sort((a, b) => a - b) : sorted.sort((a, b) => b - a); return sorted }
+function toggleSortOrder() { sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc' }
 function getWaveColorById(id: number): string { return recordById.value.get(id)?.wave.key || '' }
-function clearSelectedNumbers() { selectedNumbers.value = []; manualNumbers.value = []; sortOrder.value = 'none'; clearAllConditions() }
+function clearSelectedNumbers() { selectedNumbers.value = []; manualNumbers.value = []; sortOrder.value = 'asc'; clearAllConditions() }
 
 function handleSelect(id: number) {
   if (typeof id !== 'number' || id < 1 || id > 49) return
   const index = selectedNumbers.value.indexOf(id)
   index > -1 ? selectedNumbers.value.splice(index, 1) : selectedNumbers.value.push(id)
 }
+
+/** 把已选号码作为号码池带入结果页，在池内继续叠加条件筛选 */
+function sendToWorkbench() {
+  if (selectedNumbers.value.length === 0) { toast('请先选择号码'); return }
+  const workbench = useWorkbenchStore()
+  workbench.setPool([...selectedNumbers.value])
+  toast(`已带入 ${selectedNumbers.value.length} 个号码作为号码池`, 'success')
+  router.push('/filter-numbers')
+}
 </script>
 
 <template>
   <div class="flex flex-col min-h-full" style="background-color: var(--page-bg)">
     <!-- Header -->
-    <div class="sticky top-0 z-50 bg-base-100 border-b border-base-200 flex items-center justify-between px-3 h-12">
+    <div class="sticky top-0 z-50 bg-base-100 border-b border-base-300 shadow-sm flex items-center justify-between px-3 h-12">
       <div class="w-8"></div>
       <h1 class="text-base font-bold text-base-content">选号助手</h1>
       <div class="w-8"></div>
     </div>
 
-    <div class="p-3 space-y-3 pb-24">
+    <div class="p-3 space-y-3">
       <!-- Selected Card -->
       <section class="u-section py-3" :class="{ 'sticky top-12 z-40': stickyEnabled }">
         <div class="flex items-center justify-between">
           <div>
             <div class="flex items-baseline gap-1.5">
               <span class="text-sm font-medium text-neutral">已选号码</span>
-              <span class="text-xs text-secondary">{{ selectedNumbers.length }}/20</span>
+              <span class="text-xs text-secondary">{{ selectedNumbers.length }} 个</span>
             </div>
             <p v-if="selectedNumbers.length === 0" class="text-xs text-secondary mt-1">暂无选中数字</p>
           </div>
           <div class="flex items-center gap-3 text-xs">
+            <button class="flex items-center gap-1 text-secondary hover:text-base-content transition-colors" @click="toggleSortOrder">
+              <span :class="[sortOrder === 'asc' ? 'icon-[tabler--sort-ascending]' : 'icon-[tabler--sort-descending]', 'size-3.5']"></span>
+              <span>{{ sortOrder === 'asc' ? '升序' : '降序' }}</span>
+            </button>
             <button class="flex items-center gap-1 text-secondary hover:text-base-content transition-colors" @click="clearSelectedNumbers">
               <span class="icon-[tabler--trash] size-3.5"></span>
               <span>清空</span>
@@ -307,15 +325,23 @@ function handleSelect(id: number) {
               <span class="icon-[tabler--pencil] size-3.5"></span>
               <span>手动输入</span>
             </button>
+            <button
+              v-if="selectedNumbers.length > 0"
+              class="flex items-center gap-1 text-primary hover:opacity-80 transition-opacity font-medium"
+              @click="sendToWorkbench"
+            >
+              <span class="icon-[tabler--arrow-right] size-3.5"></span>
+              <span>带入结果页</span>
+            </button>
           </div>
         </div>
         <div v-if="selectedNumbers.length > 0" class="flex flex-wrap gap-2 mt-3">
           <span v-for="n in getSortedNumbers()" :key="n" class="inline-flex items-center justify-center w-9 h-9 rounded-full font-semibold text-sm cursor-pointer border transition-all"
             :class="{
               'bg-primary/10 text-primary border-primary/30': !['red','green','blue'].includes(getWaveColorById(n)),
-              'bg-error/10 text-error border-error/30': getWaveColorById(n) === 'red',
-              'bg-success/10 text-success border-success/30': getWaveColorById(n) === 'green',
-              'bg-info/10 text-info border-info/30': getWaveColorById(n) === 'blue',
+              'bg-error/10 wave-text-red border-error/30': getWaveColorById(n) === 'red',
+              'bg-success/10 wave-text-green border-success/30': getWaveColorById(n) === 'green',
+              'bg-info/10 wave-text-blue border-info/30': getWaveColorById(n) === 'blue',
             }"
             @click="handleSelect(n)">{{ pad2(n) }}</span>
         </div>
@@ -369,7 +395,7 @@ function handleSelect(id: number) {
             <div class="w-8 h-8 rounded-full bg-base-200 flex items-center justify-center border-2" :class="isZodiacActive(opt.key)?'border-primary':'border-transparent'"><span class="text-xl">{{ opt.emoji }}</span></div>
             <span class="text-sm text-base-content">{{ opt.name }}</span>
             <div class="flex flex-wrap gap-1 justify-center">
-              <span v-for="n in numbersByZodiac[opt.key]" :key="n" class="min-w-[28px] h-6 px-1.5 rounded-full text-xs inline-flex items-center justify-center border cursor-pointer transition-colors" :class="{ 'bg-primary text-primary-content border-primary': selectedNumbers.includes(n), 'bg-error/10 border-error/30 text-error': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='red', 'bg-success/10 border-success/30 text-success': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='green', 'bg-info/10 border-info/30 text-info': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='blue', 'bg-base-100 border-base-300 text-secondary': !selectedNumbers.includes(n) && !['red','green','blue'].includes(recordById.get(n)?.wave.key) }" @click.stop="handleSelect(n)">{{ pad2(n) }}</span>
+              <span v-for="n in numbersByZodiac[opt.key]" :key="n" class="min-w-[28px] h-6 px-1.5 rounded-full text-xs inline-flex items-center justify-center border cursor-pointer transition-colors" :class="{ 'bg-primary text-primary-content border-primary': selectedNumbers.includes(n), 'bg-error/10 border-error/30 wave-text-red': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='red', 'bg-success/10 border-success/30 wave-text-green': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='green', 'bg-info/10 border-info/30 wave-text-blue': !selectedNumbers.includes(n) && recordById.get(n)?.wave.key==='blue', 'bg-base-100 border-base-300 text-secondary': !selectedNumbers.includes(n) && !['red','green','blue'].includes(recordById.get(n)?.wave.key) }" @click.stop="handleSelect(n)">{{ pad2(n) }}</span>
             </div>
           </div>
         </div>
@@ -497,7 +523,7 @@ function handleSelect(id: number) {
           <span class="icon-[tabler--copy] size-4"></span>
           复制保存
         </button>
-        <button class="w-full h-10 text-sm text-red-500 hover:text-red-600 active:scale-[0.98] transition-transform" @click="deleteSaved">
+        <button class="w-full h-10 text-sm wave-text-red hover:opacity-80 active:scale-[0.98] transition-transform" @click="deleteSaved">
           删除本地记录
         </button>
       </div>
@@ -673,17 +699,17 @@ function handleSelect(id: number) {
   height: 17px;
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
 }
 .filter-section--include .section-count {
   background: color-mix(in srgb, var(--color-success) 16%, transparent);
-  color: var(--color-success);
+  color: var(--color-wave-green-text);
 }
 .filter-section--exclude .section-count {
   background: color-mix(in srgb, var(--color-error) 16%, transparent);
-  color: var(--color-error);
+  color: var(--color-wave-red-text);
 }
 .filter-section--result .section-count {
   background: color-mix(in srgb, var(--color-base-300) 60%, transparent);
@@ -695,7 +721,7 @@ function handleSelect(id: number) {
 }
 
 .section-tip {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--color-secondary);
   white-space: nowrap;
 }
@@ -746,7 +772,7 @@ function handleSelect(id: number) {
 }
 
 .filter-block__label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--color-secondary);
   white-space: nowrap;
@@ -785,17 +811,17 @@ function handleSelect(id: number) {
 .chip-wave:active { transform: scale(0.96); }
 
 .chip-wave--red {
-  color: var(--color-error);
+  color: var(--color-wave-red-text);
   border-color: color-mix(in srgb, var(--color-error) 35%, transparent);
   background: color-mix(in srgb, var(--color-error) 8%, transparent);
 }
 .chip-wave--green {
-  color: var(--color-success);
+  color: var(--color-wave-green-text);
   border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
   background: color-mix(in srgb, var(--color-success) 8%, transparent);
 }
 .chip-wave--blue {
-  color: var(--color-info);
+  color: var(--color-wave-blue-text);
   border-color: color-mix(in srgb, var(--color-info) 35%, transparent);
   background: color-mix(in srgb, var(--color-info) 8%, transparent);
 }

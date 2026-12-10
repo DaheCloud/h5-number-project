@@ -1,8 +1,12 @@
 <script setup lang="ts">
 defineOptions({ name: 'ZodiacFilter' })
 import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { ALL_ZODIACS, addGroup, computeRanking } from '@/utils/zodiac'
 import { confirmDialog, toast } from '@/utils/feedback'
+import { useWorkbenchStore } from '@/stores/workbench'
+
+const router = useRouter()
 
 const zodiacs = ALL_ZODIACS
 const selected = ref<string[]>([])
@@ -25,6 +29,15 @@ async function clearAllGroups() {
 }
 function deleteGroup(index:number) { groups.value.splice(index,1); toast('已删除该组') }
 defineExpose({ refresh: () => { selected.value=[]; toast('已刷新生肖筛选') } })
+
+/** 把已添加的生肖组带入结果页作为正选条件 */
+function sendToWorkbench() {
+  const list = Array.from(new Set(groups.value.flat()))
+  if (list.length === 0) { toast('请先添加至少一组'); return }
+  useWorkbenchStore().importPayload({ include: { zodiac: list } }, 'merge')
+  toast(`已带入 ${list.length} 个生肖`, 'success')
+  router.push('/filter-numbers')
+}
 </script>
 
 <template>
@@ -41,6 +54,7 @@ defineExpose({ refresh: () => { selected.value=[]; toast('已刷新生肖筛选'
           <button class="btn btn-sm btn-outline btn-secondary" @click="copySelected">复制</button>
           <button class="btn btn-sm btn-ghost" @click="clearAll">清空</button>
           <button class="btn btn-sm btn-primary" @click="confirmGroup">确认本组</button>
+          <button class="btn btn-sm btn-soft btn-primary ml-auto" @click="sendToWorkbench">带入结果页</button>
         </div>
       </div>
 
