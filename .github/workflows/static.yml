@@ -9,16 +9,15 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # 重跑时清理旧 attempt 遗留的 github-pages artifact 需要
+  actions: write
 
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -44,12 +43,43 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      # 重跑（attempt > 1）时先删除旧 attempt 上传的 github-pages。
+      # 否则同一 run 里会累积多个同名 artifact，deploy-pages 会报
+      # "Multiple artifacts named \"github-pages\" were unexpectedly found"。
+      - name: Remove stale github-pages artifacts
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+          while read -r artifact_id; do
+            if [ -n "$artifact_id" ]; then
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$artifact_id" || true
+            fi
+          done || true
+
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           # 重要：Vite 默认打包后的文件夹是 dist
           path: './dist'
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      # artifact 元数据存在最终一致性延迟：上传完成后的极短时间内查询可能返回 0 个，
+      # 直接部署会偶发 "No artifacts named \"github-pages\" were found"。
+      # 留出传播时间；如仍失败，直接 Re-run failed jobs（build 不会重跑，artifact 仍在）。
+      - name: Wait for artifact to be visible
+        run: sleep 10
+
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
