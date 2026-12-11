@@ -351,7 +351,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
             if (picks.length === 0) return []
             return [{
               id: typeof record.id === 'string' ? record.id : `group-${Math.random().toString(36).slice(2, 8)}`,
-              at: typeof record.at === 'number' ? record.at : picks[0].at,
+              at: typeof record.at === 'number' ? record.at : picks[0]?.at ?? Date.now(),
               name: typeof record.name === 'string' ? record.name.trim().slice(0, 12) : '',
               picks,
             }]

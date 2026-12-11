@@ -253,6 +253,7 @@ function formatSelectionIds(ids: number[], separator: string = ' '): string {
 /** 按天归组：一天只出现一个「第 N 组」，当天每次确认是组内的一个子组 */
 interface SelectionGroupView {
   key: string
+  name: string
   label: string
   dateLabel: string
   items: { id: string; at: number; ids: number[]; subLabel: string }[]
@@ -307,6 +308,7 @@ const selectionGroupsView = computed<SelectionGroupView[]>(() => {
       const suffix = key === todayKey ? '今天' : key === yesterdayKey ? '昨天' : ''
       return {
         key: group.id,
+        name: group.name,
         label: group.name || `第${index + 1}组`,
         dateLabel: `${month}-${day}${suffix ? ` · ${suffix}` : ''}`,
         items,
