@@ -251,4 +251,34 @@ describe('useFilterWorkbench', () => {
     expect(second.include.wave).toEqual(['红波'])
     expect(second.matchedNumbers.value.length).toBe(first.matchedNumbers.value.length)
   })
+
+  it('选择记录的新组接着已有数字组名自动累加', () => {
+    const store = useWorkbenchStore()
+    const day = 86_400_000
+    const now = Date.now()
+    store.selectionGroups = [
+      { id: 'g341', at: now - 2 * day, name: '341', picks: [{ id: 'p341', at: now - 2 * day, ids: [1], conditions: [] }] },
+      { id: 'g342', at: now - day, name: '342', picks: [{ id: 'p342', at: now - day, ids: [2], conditions: [] }] },
+    ]
+
+    const group = store.addSelection([3, 4], 'auto')!
+    expect(store.selectionGroupLabels.get(group.id)).toBe('343')
+    expect(store.selectionGroupLabels.get('g342')).toBe('342')
+  })
+
+  it('没有数字组名时选择记录仍用「第N组」自动编号', () => {
+    const store = useWorkbenchStore()
+    const group = store.addSelection([1, 2], 'auto')!
+    expect(store.selectionGroupLabels.get(group.id)).toBe('第1组')
+  })
+
+  it('选择记录会保存生成号码时的筛选条件', () => {
+    const wb = useFilterWorkbench()
+    wb.toggleCondition('wave', '红波', 'include')
+    wb.toggleCondition('parity', '单', 'exclude')
+
+    const group = wb.addSelection([1, 2])!
+    expect(group.picks[0].conditions).toContain('波色 +红波')
+    expect(group.picks[0].conditions).toContain('单双 −单')
+  })
 })

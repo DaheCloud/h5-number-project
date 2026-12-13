@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 /**
  * 筛选工作台状态仓库
@@ -47,18 +47,22 @@ export interface ImportPayload {
   pool?: number[] | null
 }
 
-/** 选择记录中的一条子组：一次确认保存下来的号码集合 */
+/** 选择记录中的一次筛选：一次确认保存下来的号码集合 */
 export interface SelectionPick {
   id: string
   at: number
   ids: number[]
+  /** 生成这批号码时使用的筛选条件（人类可读） */
+  conditions: string[]
+  /** 生成这批号码时的完整条件快照，用于「套用条件」原样回填 */
+  snapshot?: Snapshot
 }
 
 /** 选择记录的组：可以按天自动建组，也可以手动「添加」成立新组 */
 export interface SelectionGroup {
   id: string
   at: number
-  /** 自定义组名，空则用自动「第N组」 */
+  /** 自定义组名，空则自动编号（「第N组」，有数字组名时接着累加） */
   name: string
   picks: SelectionPick[]
 }
@@ -76,7 +80,7 @@ const SELECTION_GROUPS_KEY = 'workbench-selection-groups-v1'
 const COMBO_KEY = 'workbench-combo-stats-v1'
 const GROUP_NAMES_KEY = 'workbench-group-names-v1'
 const HISTORY_LIMIT = 50
-const SELECTION_LIMIT = 50
+export const SELECTION_LIMIT = 50
 
 function createMap(): ConditionMap {
   const map = {} as ConditionMap
@@ -97,6 +101,15 @@ function isValidId(value: unknown): value is number {
 function sanitizeIds(value: unknown): number[] {
   if (!Array.isArray(value)) return []
   return Array.from(new Set(value.filter(isValidId))).sort((a, b) => a - b)
+}
+
+/** 条件标签：只保留非空字符串，限制长度避免脏数据撑爆存储 */
+function sanitizeConditions(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map(item => item.trim().slice(0, 32))
+    .filter(item => item.length > 0)
 }
 
 function sanitizeMap(value: unknown): ConditionMap {
@@ -219,22 +232,57 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     return `${date.getFullYear()}-${month}-${day}`
   }
 
-  function createPick(ids: number[]): SelectionPick {
+  /**
+   * 组标题：自定义名优先；未命名组默认「第N组」，
+   * 若已有纯数字组名（如 341、342），排在其后的新组会接着数字自动累加（343、344…）
+   */
+  const selectionGroupLabels = computed(() => {
+    const sorted = [...selectionGroups.value].sort((a, b) => a.at - b.at)
+    const labels = new Map<string, string>()
+    let max = 0
+    let lastNumericIndex = -1
+    sorted.forEach((group, index) => {
+      if (!/^\d+$/.test(group.name)) return
+      max = Math.max(max, Number(group.name))
+      lastNumericIndex = index
+    })
+
+    let cursor = max
+    sorted.forEach((group, index) => {
+      if (group.name) {
+        labels.set(group.id, group.name)
+        return
+      }
+      if (max > 0 && index > lastNumericIndex) {
+        cursor += 1
+        labels.set(group.id, String(cursor))
+        return
+      }
+      labels.set(group.id, `第${index + 1}组`)
+    })
+    return labels
+  })
+
+  function createPick(ids: number[], conditions: string[] = [], snapshot?: Snapshot): SelectionPick {
     const now = Date.now()
-    return {
+    const pick: SelectionPick = {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
       at: now,
       ids: sanitizeIds(ids),
+      conditions: sanitizeConditions(conditions),
     }
+    const clean = snapshot ? sanitizeSnapshot(snapshot) : null
+    if (clean) pick.snapshot = clean
+    return pick
   }
 
-  function createGroup(ids: number[]): SelectionGroup {
+  function createGroup(ids: number[], conditions: string[] = [], snapshot?: Snapshot): SelectionGroup {
     const now = Date.now()
     return {
       id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
       at: now,
       name: '',
-      picks: [createPick(ids)],
+      picks: [createPick(ids, conditions, snapshot)],
     }
   }
 
@@ -243,12 +291,17 @@ export const useWorkbenchStore = defineStore('workbench', () => {
    * mode='auto'：加入今天已有的组，没有今天的组则新建（保持一天一组）
    * mode='new'：始终新建一个组
    */
-  function addSelection(ids: number[], mode: 'auto' | 'new' = 'auto'): SelectionGroup | null {
+  function addSelection(
+    ids: number[],
+    mode: 'auto' | 'new' = 'auto',
+    conditions: string[] = [],
+    snapshot?: Snapshot,
+  ): SelectionGroup | null {
     const valid = sanitizeIds(ids)
     if (valid.length === 0) return null
 
     if (mode === 'new') {
-      const group = createGroup(valid)
+      const group = createGroup(valid, conditions, snapshot)
       selectionGroups.value = [group, ...selectionGroups.value].slice(0, SELECTION_LIMIT)
       persistSelections()
       return group
@@ -257,18 +310,18 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     const todayKey = dateKeyOf(Date.now())
     const target = selectionGroups.value.find(group => dateKeyOf(group.at) === todayKey)
     if (!target) {
-      const group = createGroup(valid)
+      const group = createGroup(valid, conditions, snapshot)
       selectionGroups.value = [group, ...selectionGroups.value].slice(0, SELECTION_LIMIT)
       persistSelections()
       return group
     }
 
-    target.picks = [{ ...createPick(valid) }, ...target.picks]
+    target.picks = [{ ...createPick(valid, conditions, snapshot) }, ...target.picks]
     persistSelections()
     return target
   }
 
-  /** 删除组内的一条子组；组内清空后整组移除 */
+  /** 删除组内的一次筛选；组内清空后整组移除 */
   function deleteSelection(groupId: string, pickId: string) {
     selectionGroups.value = selectionGroups.value
       .map((group) => {
@@ -279,7 +332,19 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     persistSelections()
   }
 
-  /** 修改某个组的名称；传空则恢复自动编号（第N组） */
+  /** 删除整组记录 */
+  function deleteSelectionGroup(groupId: string) {
+    selectionGroups.value = selectionGroups.value.filter(group => group.id !== groupId)
+    persistSelections()
+  }
+
+  /** 撤销删除 / 清空：整体还原（传入操作前的深拷贝） */
+  function restoreSelections(groups: SelectionGroup[]) {
+    selectionGroups.value = JSON.parse(JSON.stringify(groups)) as SelectionGroup[]
+    persistSelections()
+  }
+
+  /** 修改某个组的名称；传空则恢复自动编号 */
   function renameSelectionGroup(groupId: string, name: string) {
     const trimmed = name.trim().slice(0, 12)
     selectionGroups.value = selectionGroups.value.map(group => (
@@ -342,11 +407,15 @@ export const useWorkbenchStore = defineStore('workbench', () => {
               const entry = pick as Record<string, unknown>
               const ids = sanitizeIds(entry.ids)
               if (ids.length === 0) return []
-              return [{
+              const restored: SelectionPick = {
                 id: typeof entry.id === 'string' ? entry.id : `pick-${Math.random().toString(36).slice(2, 8)}`,
                 at: typeof entry.at === 'number' ? entry.at : Date.now(),
                 ids,
-              }]
+                conditions: sanitizeConditions(entry.conditions),
+              }
+              const snapshot = sanitizeSnapshot(entry.snapshot)
+              if (snapshot) restored.snapshot = snapshot
+              return [restored]
             })
             if (picks.length === 0) return []
             return [{
@@ -390,6 +459,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
                 id: typeof record.id === 'string' ? record.id : `pick-${Math.random().toString(36).slice(2, 8)}`,
                 at,
                 ids,
+                conditions: sanitizeConditions(record.conditions),
               })
               byDate.set(dateKeyOf(at), list)
             }
@@ -578,6 +648,15 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     return true
   }
 
+  /** 套用一份完整条件快照（含杀号 / 锁号 / 号码池），可撤销 */
+  function loadSnapshot(snapshot: Snapshot): boolean {
+    const clean = sanitizeSnapshot(snapshot)
+    if (!clean) return false
+    pushHistory()
+    applySnapshot(clean)
+    return true
+  }
+
   function deleteScheme(id: string) {
     schemes.value = schemes.value.filter(item => item.id !== id)
     persistSchemes()
@@ -642,6 +721,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     future,
     schemes,
     selectionGroups,
+    selectionGroupLabels,
     comboStats,
     restore,
     makeSnapshot,
@@ -660,8 +740,11 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     deleteScheme,
     renameScheme,
     importPayload,
+    loadSnapshot,
     addSelection,
     deleteSelection,
+    deleteSelectionGroup,
+    restoreSelections,
     renameSelectionGroup,
     clearSelections,
     bumpCombo,

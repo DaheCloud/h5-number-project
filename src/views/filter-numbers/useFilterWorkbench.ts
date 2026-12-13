@@ -5,9 +5,12 @@ import { matchesFilter } from '@/utils/numberMatcher'
 import { toast } from '@/utils/feedback'
 import {
   DIMENSIONS,
+  SELECTION_LIMIT,
   useWorkbenchStore,
   type ConditionMap,
   type FilterDimension,
+  type SelectionGroup,
+  type Snapshot,
 } from '@/stores/workbench'
 
 export type { FilterDimension, ConditionMap }
@@ -386,7 +389,7 @@ export function useFilterWorkbench() {
   store.restore()
 
   // Pinia setup store 会自动解包 ref：reactive 对象直接取用，ref 状态用 storeToRefs 保持响应式
-  const { manualKill, manualLock, pool, schemes, history, future, selectionGroups, comboStats } = storeToRefs(store)
+  const { manualKill, manualLock, pool, schemes, history, future, selectionGroups, selectionGroupLabels, comboStats } = storeToRefs(store)
 
   const numbers: WorkbenchNumber[] = lotteryDataService.getAllNumbers().map(number => {
     const parity = number.oddAndEven === 'odd' ? '单' : '双'
@@ -417,8 +420,8 @@ export function useFilterWorkbench() {
   const stageCollapsed = ref(false)
   const activeTab = ref<TabKey>('basic')
   const actionMode = ref<ActionMode>('include')
-  /** 沙盘是否叠加显示生肖/五行 */
-  const showAttr = ref(false)
+  /** 沙盘是否叠加显示生肖/五行：默认开启 */
+  const showAttr = ref(true)
 
   const context = computed<MatchContext>(() => ({
     include,
@@ -820,21 +823,72 @@ export function useFilterWorkbench() {
     return ids ?? matchedNumbers.value.map(number => number.id)
   }
 
+  /** 当前生效的筛选条件：随选择记录一起保存，便于回看这批号码是怎么筛出来的 */
+  function currentConditionLabels(): string[] {
+    const list: string[] = []
+    for (const group of chipGroups.value) {
+      if (group.dim === 'pool') {
+        list.push(`号码池 ${pool.value?.length ?? 0} 码`)
+        continue
+      }
+      for (const chip of group.chips) list.push(`${group.title} ${chip.label}`)
+    }
+    return list
+  }
+
+  function sameIds(a: number[], b: number[]): boolean {
+    return a.length === b.length && a.every((id, index) => id === b[index])
+  }
+
+  function clockOf(at: number): string {
+    return new Date(at).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+  }
+
   /** 加入今天已有的组（没有则新建），保持一天一组 */
   function addSelection(ids?: number[]) {
-    const group = store.addSelection(pickIds(ids), 'auto')
+    const target = pickIds(ids)
+    const today = new Date().toDateString()
+    const hasTodayGroup = selectionGroups.value.some(group => new Date(group.at).toDateString() === today)
+    const willDropOldest = !hasTodayGroup && selectionGroups.value.length >= SELECTION_LIMIT
+
+    const group = store.addSelection(target, 'auto', currentConditionLabels(), store.makeSnapshot())
     if (!group) {
       toast('当前没有可加入的号码')
       return null
     }
     const latest = group.picks[0]
-    toast(`已加入「第${selectionGroups.value.length}组」：${latest?.ids.length ?? 0} 码`, 'success')
+    const label = selectionGroupLabels.value.get(group.id) ?? '当前组'
+    toast(`已加入「${label}」：${latest?.ids.length ?? 0} 码`, 'success')
+
+    // 号码与组内已有记录完全一样时提醒，避免无意中存下重复记录
+    const twin = latest ? group.picks.find(pick => pick.id !== latest.id && sameIds(pick.ids, latest.ids)) : undefined
+    if (twin) toast(`与 ${clockOf(twin.at)} 那条记录的号码完全相同`, 'info')
+    if (willDropOldest) toast(`记录已达 ${SELECTION_LIMIT} 组上限，最早的一组已被移除`, 'info')
     return group
   }
 
   function deleteSelection(groupId: string, pickId: string) {
     store.deleteSelection(groupId, pickId)
     toast('已删除该条选择')
+  }
+
+  function deleteSelectionGroup(groupId: string) {
+    store.deleteSelectionGroup(groupId)
+    toast('已删除整组记录')
+  }
+
+  /** 记录当前的记录快照（深拷贝），用于删除 / 清空后的撤销 */
+  function cloneSelections(): SelectionGroup[] {
+    return JSON.parse(JSON.stringify(selectionGroups.value)) as SelectionGroup[]
+  }
+
+  function restoreSelections(groups: SelectionGroup[]) {
+    store.restoreSelections(groups)
+  }
+
+  /** 把某条记录保存时的条件原样套回工作台 */
+  function applyRecordSnapshot(snapshot: Snapshot): boolean {
+    return store.loadSnapshot(snapshot)
   }
 
   function clearSelections() {
@@ -895,6 +949,7 @@ export function useFilterWorkbench() {
     removedIds,
     schemes,
     selectionGroups,
+    selectionGroupLabels,
     stateOf,
     toggleCondition,
     toggleExclude,
@@ -916,6 +971,10 @@ export function useFilterWorkbench() {
     buildOutput,
     addSelection,
     deleteSelection,
+    deleteSelectionGroup,
+    cloneSelections,
+    restoreSelections,
+    applyRecordSnapshot,
     clearSelections,
     renameGroup,
     store,

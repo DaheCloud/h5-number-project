@@ -3,6 +3,7 @@ defineOptions({ name: 'FilterNumbersPage' })
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from '@/utils/feedback'
+import type { SelectionGroup, Snapshot } from '@/stores/workbench'
 import {
   FILTER_TABS,
   useFilterWorkbench,
@@ -42,6 +43,7 @@ const {
   removedIds,
   schemes,
   selectionGroups,
+  selectionGroupLabels,
   stateOf,
   toggleCondition,
   toggleExclude,
@@ -61,6 +63,10 @@ const {
   buildOutput,
   addSelection,
   deleteSelection,
+  deleteSelectionGroup,
+  cloneSelections,
+  restoreSelections,
+  applyRecordSnapshot,
   clearSelections,
   renameGroup,
 } = useFilterWorkbench()
@@ -236,8 +242,16 @@ function chipImpactText(chip: ActiveChip): string {
   return ''
 }
 
-/** 选择记录的时间戳：只显示时分秒，记录按天回溯不超过 100 条 */
+/** 选择记录的时间：列表里只到分钟，秒放在 title 里备查 */
 function formatLogTime(at: number): string {
+  return new Date(at).toLocaleTimeString('zh-CN', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function formatLogTimeFull(at: number): string {
   return new Date(at).toLocaleTimeString('zh-CN', {
     hour12: false,
     hour: '2-digit',
@@ -246,17 +260,38 @@ function formatLogTime(at: number): string {
   })
 }
 
-function formatSelectionIds(ids: number[], separator: string = ' '): string {
-  return ids.map(id => String(id).padStart(2, '0')).join(separator)
+function pad2(id: number): string {
+  return String(id).padStart(2, '0')
 }
 
-/** 按天归组：一天只出现一个「第 N 组」，当天每次确认是组内的一个子组 */
+function formatSelectionIds(ids: number[], separator: string = ' '): string {
+  return ids.map(pad2).join(separator)
+}
+
+/** 按天归组：一天只出现一个「第 N 组」，当天每次确认是组内的一次筛选 */
+interface SelectionItemView {
+  id: string
+  at: number
+  ids: number[]
+  conditions: string[]
+  /** 组内序号：筛选1、筛选2… */
+  subLabel: string
+  /** 组内最新的一条 */
+  isLatest: boolean
+  /** 与组内更早的某条记录号码完全相同时，记录那条的时间 */
+  duplicateOf: string | null
+  /** 保存时的条件快照；旧记录没有，不能「套用条件」 */
+  snapshot?: Snapshot
+}
+
 interface SelectionGroupView {
   key: string
   name: string
   label: string
   dateLabel: string
-  items: { id: string; at: number; ids: number[]; subLabel: string }[]
+  /** 组内去重后的号码总数 */
+  distinctCount: number
+  items: SelectionItemView[]
 }
 
 function dateKeyOf(at: number): string {
@@ -300,21 +335,175 @@ const selectionGroupsView = computed<SelectionGroupView[]>(() => {
     .sort((a, b) => a.at - b.at)
     .map((group, index) => {
       const asc = [...group.picks].sort((a, b) => a.at - b.at)
-      const items = asc
-        .map((pick, pickIndex) => ({ id: pick.id, at: pick.at, ids: pick.ids, subLabel: `子组${pickIndex + 1}` }))
-        .reverse()
+      // 按时间正序找出每条记录是否是更早记录的重复
+      const firstSeenAt = new Map<string, number>()
+      const items: SelectionItemView[] = asc.map((pick, pickIndex) => {
+        const idsKey = pick.ids.join(',')
+        const earlier = firstSeenAt.get(idsKey)
+        if (earlier === undefined) firstSeenAt.set(idsKey, pick.at)
+        return {
+          id: pick.id,
+          at: pick.at,
+          ids: pick.ids,
+          conditions: pick.conditions ?? [],
+          subLabel: `筛选${pickIndex + 1}`,
+          isLatest: pickIndex === asc.length - 1,
+          duplicateOf: earlier === undefined ? null : formatLogTime(earlier),
+          snapshot: pick.snapshot,
+        }
+      })
       const key = dateKeyOf(group.at)
       const [, month, day] = key.split('-')
       const suffix = key === todayKey ? '今天' : key === yesterdayKey ? '昨天' : ''
       return {
         key: group.id,
         name: group.name,
-        label: group.name || `第${index + 1}组`,
+        label: selectionGroupLabels.value.get(group.id) ?? `第${index + 1}组`,
         dateLabel: `${month}-${day}${suffix ? ` · ${suffix}` : ''}`,
-        items,
+        distinctCount: new Set(asc.flatMap(pick => pick.ids)).size,
+        items: items.reverse(),
       }
     })
     .reverse()
+})
+
+// ── 记录面板：搜索、号码波色、条件折叠、单条操作、删除撤销 ──
+
+/** 号码 -> 波色，用于号码胶囊着色 */
+const waveKeyById = computed(() => new Map(numbers.map(number => [number.id, number.wave.key])))
+
+const logQuery = ref('')
+
+function recordMatches(group: SelectionGroupView, item: SelectionItemView, query: string): boolean {
+  if (item.ids.some(id => pad2(id).includes(query))) return true
+  if (item.conditions.some(cond => cond.toLowerCase().includes(query))) return true
+  if (formatLogTime(item.at).includes(query)) return true
+  return group.label.toLowerCase().includes(query) || group.dateLabel.toLowerCase().includes(query)
+}
+
+const filteredGroups = computed<SelectionGroupView[]>(() => {
+  const query = logQuery.value.trim().toLowerCase()
+  if (!query) return selectionGroupsView.value
+  return selectionGroupsView.value
+    .map(group => ({ ...group, items: group.items.filter(item => recordMatches(group, item, query)) }))
+    .filter(group => group.items.length > 0)
+})
+
+/** 条件超过该数量时先只露前几项 */
+const COND_PREVIEW = 4
+const expandedConds = ref<Set<string>>(new Set())
+
+function isCondsExpanded(id: string): boolean {
+  return expandedConds.value.has(id)
+}
+
+function visibleConditions(item: SelectionItemView): string[] {
+  return isCondsExpanded(item.id) ? item.conditions : item.conditions.slice(0, COND_PREVIEW)
+}
+
+function hiddenCondCount(item: SelectionItemView): number {
+  return item.conditions.length - COND_PREVIEW
+}
+
+function toggleConds(id: string) {
+  const next = new Set(expandedConds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedConds.value = next
+}
+
+function copyRecord(item: SelectionItemView) {
+  copyText(formatSelectionIds(item.ids, outputSeparator.value), `已复制 ${item.ids.length} 个号码`)
+}
+
+function copyGroup(group: SelectionGroupView) {
+  const ids = [...new Set(group.items.flatMap(item => item.ids))].sort((a, b) => a - b)
+  copyText(formatSelectionIds(ids, outputSeparator.value), `已复制本组 ${ids.length} 个号码`)
+}
+
+function applyRecord(item: SelectionItemView) {
+  if (!item.snapshot) return
+  if (!applyRecordSnapshot(item.snapshot)) {
+    toast('这条记录没有可套用的条件', 'error')
+    return
+  }
+  showLogs.value = false
+  toast('已套用该记录的条件，可点撤销退回')
+}
+
+/** 导出：按组输出「组名 / 时间 号码 / 条件」，复制为文本 */
+function exportRecords() {
+  if (selectionGroupsView.value.length === 0) return
+  const text = selectionGroupsView.value.map((group) => {
+    const head = `【${group.label}】${group.dateLabel}（${group.items.length} 次筛选，共 ${group.distinctCount} 码）`
+    const lines = group.items.map((item) => {
+      const body = `${formatLogTime(item.at)}  ${item.ids.length} 码  ${formatSelectionIds(item.ids, outputSeparator.value)}`
+      return item.conditions.length > 0 ? `${body}\n  条件：${item.conditions.join('；')}` : body
+    })
+    return [head, ...lines].join('\n')
+  }).join('\n\n')
+  const count = selectionGroupsView.value.reduce((total, group) => total + group.items.length, 0)
+  copyText(text, `已导出 ${count} 条记录`)
+}
+
+/** 删除 / 清空后提供一次撤销，8 秒后自动消失 */
+interface RecordUndo {
+  message: string
+  restore: () => void
+}
+
+const recordUndo = ref<RecordUndo | null>(null)
+let recordUndoTimer: ReturnType<typeof setTimeout> | null = null
+
+function pushRecordUndo(message: string, backup: SelectionGroup[]) {
+  if (recordUndoTimer) clearTimeout(recordUndoTimer)
+  recordUndo.value = {
+    message,
+    restore: () => {
+      restoreSelections(backup)
+      recordUndo.value = null
+      if (recordUndoTimer) clearTimeout(recordUndoTimer)
+      toast('已撤销')
+    },
+  }
+  recordUndoTimer = setTimeout(() => { recordUndo.value = null }, 8000)
+}
+
+function removeRecord(groupKey: string, itemId: string) {
+  const backup = cloneSelections()
+  deleteSelection(groupKey, itemId)
+  pushRecordUndo('已删除 1 条记录', backup)
+}
+
+function removeGroup(group: SelectionGroupView) {
+  const backup = cloneSelections()
+  deleteSelectionGroup(group.key)
+  pushRecordUndo(`已删除「${group.label}」`, backup)
+}
+
+/** 清空需要点两次：第一次只是进入确认态，3 秒内再点一次才执行 */
+const confirmClear = ref(false)
+let clearTimer: ReturnType<typeof setTimeout> | null = null
+
+function onClearRecords() {
+  if (!confirmClear.value) {
+    confirmClear.value = true
+    if (clearTimer) clearTimeout(clearTimer)
+    clearTimer = setTimeout(() => { confirmClear.value = false }, 3000)
+    return
+  }
+  confirmClear.value = false
+  if (clearTimer) clearTimeout(clearTimer)
+  const backup = cloneSelections()
+  clearSelections()
+  pushRecordUndo(`已清空 ${backup.length} 组记录`, backup)
+}
+
+watch(showLogs, (open) => {
+  if (open) return
+  logQuery.value = ''
+  confirmClear.value = false
+  editingGroupKey.value = null
 })
 
 const pickPreview = computed(() => matchedNumbers.value.map(number => number.label).join(outputSeparator.value))
@@ -605,8 +794,15 @@ function confirmPick() {
                 v-if="selectionGroupsView.length > 0"
                 type="button"
                 class="wb-action-btn"
-                @click="clearSelections"
-              >清空</button>
+                @click="exportRecords"
+              >导出</button>
+              <button
+                v-if="selectionGroupsView.length > 0"
+                type="button"
+                class="wb-action-btn"
+                :class="{ 'is-danger': confirmClear }"
+                @click="onClearRecords"
+              >{{ confirmClear ? '确认清空？' : '清空' }}</button>
               <button type="button" class="wb-sheet__close" aria-label="关闭" @click="showLogs = false">
                 <span class="icon-[tabler--x] size-4"></span>
               </button>
@@ -618,53 +814,145 @@ function confirmPick() {
               还没有选择记录。点结果栏的「选号」，确认把当前命中号码加入后，就会按天分组记录在这里。
             </p>
 
-            <div v-else class="wb-log-list">
-              <section v-for="group in selectionGroupsView" :key="group.key" class="wb-group-card">
-                <header class="wb-group-card__head">
-                  <input
-                    v-if="editingGroupKey === group.key"
-                    v-model="groupNameDraft"
-                    class="wb-group-name-input"
-                    maxlength="12"
-                    placeholder="组名，留空用自动编号"
-                    @keyup.enter="saveGroupName"
-                    @keyup.esc="cancelEditGroup"
-                    @blur="saveGroupName"
-                  />
-                  <button
-                    v-else
-                    type="button"
-                    class="wb-group-card__title"
-                    title="点击修改组名"
-                    @click="startEditGroup(group)"
-                  >
-                    {{ group.label }}
-                    <span class="icon-[tabler--pencil] size-3"></span>
-                  </button>
-                  <span class="wb-group-card__date u-tabular">{{ group.dateLabel }}</span>
-                  <span class="wb-group-card__count u-tabular">{{ group.items.length }} 个子组</span>
-                </header>
+            <template v-else>
+              <div class="wb-log-search">
+                <span class="icon-[tabler--search] size-3.5"></span>
+                <input
+                  v-model="logQuery"
+                  class="wb-log-search__input"
+                  placeholder="搜索号码 / 条件 / 时间 / 组名"
+                />
+                <button
+                  v-if="logQuery"
+                  type="button"
+                  class="wb-log-search__clear"
+                  aria-label="清除搜索"
+                  @click="logQuery = ''"
+                >×</button>
+              </div>
 
-                <ul class="wb-subgroup-list">
-                  <li v-for="item in group.items" :key="item.id" class="wb-selection">
-                    <div class="wb-selection__head">
-                      <span class="wb-selection__sub">{{ item.subLabel }}</span>
-                      <span class="wb-selection__time u-tabular">{{ formatLogTime(item.at) }}</span>
-                      <span class="wb-selection__count u-tabular">{{ item.ids.length }} 码</span>
-                      <button
-                        type="button"
-                        class="wb-selection__del"
-                        aria-label="删除该条选择"
-                        @click="deleteSelection(group.key, item.id)"
-                      >
-                        <span class="icon-[tabler--trash] size-3.5"></span>
-                      </button>
-                    </div>
-                    <p class="wb-selection__nums u-tabular">{{ formatSelectionIds(item.ids, outputSeparator) }}</p>
-                  </li>
-                </ul>
-              </section>
-            </div>
+              <p v-if="filteredGroups.length === 0" class="wb-sheet__empty">
+                没有匹配的记录，换个号码或条件试试。
+              </p>
+
+              <div v-else class="wb-log-list">
+                <section v-for="group in filteredGroups" :key="group.key" class="wb-group-card">
+                  <header class="wb-group-card__head">
+                    <input
+                      v-if="editingGroupKey === group.key"
+                      v-model="groupNameDraft"
+                      class="wb-group-name-input"
+                      maxlength="12"
+                      placeholder="组名，留空用自动编号"
+                      @keyup.enter="saveGroupName"
+                      @keyup.esc="cancelEditGroup"
+                      @blur="saveGroupName"
+                    />
+                    <button
+                      v-else
+                      type="button"
+                      class="wb-group-card__title"
+                      title="点击修改组名"
+                      @click="startEditGroup(group)"
+                    >
+                      {{ group.label }}
+                      <span class="icon-[tabler--pencil] size-3"></span>
+                    </button>
+                    <span class="wb-group-card__date u-tabular">{{ group.dateLabel }}</span>
+                    <span class="wb-group-card__count u-tabular">
+                      {{ group.items.length }} 次筛选 · 共 {{ group.distinctCount }} 码
+                    </span>
+                    <button
+                      type="button"
+                      class="wb-group-card__act"
+                      title="复制本组号码"
+                      aria-label="复制本组号码"
+                      @click="copyGroup(group)"
+                    >
+                      <span class="icon-[tabler--copy] size-3.5"></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="wb-group-card__act is-danger"
+                      title="删除本组"
+                      aria-label="删除本组记录"
+                      @click="removeGroup(group)"
+                    >
+                      <span class="icon-[tabler--trash] size-3.5"></span>
+                    </button>
+                  </header>
+
+                  <ul class="wb-subgroup-list">
+                    <li v-for="item in group.items" :key="item.id" class="wb-selection">
+                      <div class="wb-selection__head">
+                        <span v-if="item.isLatest" class="wb-selection__sub is-latest">最新</span>
+                        <span class="wb-selection__time u-tabular" :title="formatLogTimeFull(item.at)">
+                          {{ formatLogTime(item.at) }}
+                        </span>
+                        <span class="wb-selection__count u-tabular">{{ item.ids.length }} 码</span>
+                        <span v-if="item.duplicateOf" class="wb-selection__dup" title="与组内更早的一条记录号码完全相同">
+                          与 {{ item.duplicateOf }} 相同
+                        </span>
+                        <span class="wb-selection__actions">
+                          <button
+                            type="button"
+                            class="wb-selection__act"
+                            title="复制这批号码"
+                            aria-label="复制该条号码"
+                            @click="copyRecord(item)"
+                          >
+                            <span class="icon-[tabler--copy] size-3.5"></span>
+                          </button>
+                          <button
+                            v-if="item.snapshot"
+                            type="button"
+                            class="wb-selection__act"
+                            title="把这批号码当时的筛选条件套回工作台"
+                            aria-label="套用该条条件"
+                            @click="applyRecord(item)"
+                          >
+                            <span class="icon-[tabler--filter] size-3.5"></span>
+                          </button>
+                          <button
+                            type="button"
+                            class="wb-selection__act is-danger"
+                            aria-label="删除该条选择"
+                            @click="removeRecord(group.key, item.id)"
+                          >
+                            <span class="icon-[tabler--trash] size-3.5"></span>
+                          </button>
+                        </span>
+                      </div>
+                      <p class="wb-selection__nums u-tabular">
+                        <span
+                          v-for="id in item.ids"
+                          :key="id"
+                          class="wb-rec-num"
+                          :class="`is-${waveKeyById.get(id)}`"
+                        >{{ pad2(id) }}</span>
+                      </p>
+                      <div v-if="item.conditions.length" class="wb-selection__conditions">
+                        <span class="wb-selection__cond-index">{{ item.subLabel }}</span>
+                        <span class="wb-selection__conditions-title">筛选条件</span>
+                        <span v-for="cond in visibleConditions(item)" :key="cond" class="wb-selection__cond">{{ cond }}</span>
+                        <button
+                          v-if="item.conditions.length > COND_PREVIEW"
+                          type="button"
+                          class="wb-selection__cond-more"
+                          @click="toggleConds(item.id)"
+                        >{{ isCondsExpanded(item.id) ? '收起' : `+${hiddenCondCount(item)}` }}</button>
+                      </div>
+                    </li>
+                  </ul>
+                </section>
+              </div>
+            </template>
+          </div>
+
+          <!-- 删除 / 清空后的一次性撤销条 -->
+          <div v-if="recordUndo" class="wb-sheet__undo">
+            <span class="wb-sheet__undo-text">{{ recordUndo.message }}</span>
+            <button type="button" class="wb-action-btn" @click="recordUndo.restore()">撤销</button>
           </div>
         </div>
       </div>
@@ -779,7 +1067,13 @@ function confirmPick() {
 </template>
 
 <style scoped>
-.wb-page {
+/*
+ * 工作台变量：Teleport 到 body 的浮层（底部面板、确认弹窗）不在 .wb-page 内，
+ * 拿不到这组变量，强调色会静默失效，所以三处一起声明。
+ */
+.wb-page,
+.wb-sheet-backdrop,
+.wb-confirm-backdrop {
   --wb-accent: var(--color-primary);
   --wb-accent-ink: var(--color-primary-content);
   --wb-rose: #f43f5e;
@@ -791,7 +1085,9 @@ function confirmPick() {
   --wb-blue-text: color-mix(in srgb, var(--wb-blue) 60%, var(--color-base-content));
   --wb-gold-text: color-mix(in srgb, var(--wb-gold) 65%, var(--color-base-content));
   --wb-rose-soft: color-mix(in srgb, var(--wb-rose) 16%, transparent);
+}
 
+.wb-page {
   width: 100%;
   max-width: 560px;
   /* 整页滚动：页面随内容自然增长，由文档统一滚动 */
@@ -954,6 +1250,8 @@ function confirmPick() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* 窄屏放不下时整组操作按钮换到下一行，避免压住左侧波色统计 */
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -962,6 +1260,7 @@ function confirmPick() {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .wb-collapse-btn {
@@ -1045,6 +1344,8 @@ function confirmPick() {
   display: flex;
   align-items: center;
   gap: 4px;
+  /* 换行后仍靠右对齐 */
+  margin-left: auto;
 }
 
 .wb-action-btn {
@@ -1079,6 +1380,14 @@ function confirmPick() {
   color: var(--wb-accent-ink);
   font-weight: 700;
   box-shadow: 0 0 12px -3px color-mix(in srgb, var(--wb-accent) 65%, transparent);
+}
+
+/* 危险操作进入确认态（如「清空」的第二次点击） */
+.wb-action-btn.is-danger {
+  border-color: color-mix(in srgb, var(--wb-rose) 60%, transparent);
+  background: color-mix(in srgb, var(--wb-rose) 16%, transparent);
+  color: var(--wb-rose-text);
+  font-weight: 700;
 }
 
 /* 选号只加宽，高度和其他工具栏按钮保持一致 */
@@ -1404,7 +1713,8 @@ function confirmPick() {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px 14px;
+  /* 顶部不留内边距：组头才能吸在面板最上沿，不留一条缝透出内容 */
+  padding: 0 12px 14px;
 }
 
 .wb-sheet__empty {
@@ -1414,6 +1724,23 @@ function confirmPick() {
   color: var(--color-secondary);
 }
 
+/* 删除 / 清空后的一次性撤销条 */
+.wb-sheet__undo {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-base-300);
+  background: var(--color-base-200);
+}
+
+.wb-sheet__undo-text {
+  font-size: 11px;
+  color: var(--color-base-content);
+}
+
 /* ── 选择记录 ── */
 .wb-log-header {
   display: flex;
@@ -1421,26 +1748,74 @@ function confirmPick() {
   gap: 6px;
 }
 
+.wb-log-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-top: 10px;
+  padding: 0 9px;
+  border: 1px solid var(--color-base-300);
+  border-radius: 9px;
+  background: var(--color-base-200);
+  color: var(--color-secondary);
+}
+
+.wb-log-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-base-content);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.wb-log-search__input::placeholder {
+  color: var(--color-secondary);
+}
+
+.wb-log-search__clear {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-base-300);
+  color: var(--color-secondary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 .wb-log-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding-top: 10px;
 }
 
-/* 组：一天只有一个组，组内是当天多次确认的子组 */
+/* 组：一天只有一个组，组内是当天多次确认的筛选记录 */
 .wb-group-card {
   border: 1px solid var(--color-base-300);
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-base-200) 60%, transparent);
-  overflow: hidden;
 }
 
+/* 组头吸顶：长组滚动时始终能看到组名与统计（父级不能有 overflow: hidden，否则吸顶失效） */
 .wb-group-card__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 7px 10px;
   border-bottom: 1px solid var(--color-base-300);
+  border-radius: 11px 11px 0 0;
   background: var(--color-base-200);
 }
 
@@ -1492,10 +1867,37 @@ function confirmPick() {
 }
 
 .wb-group-card__count {
-  margin-left: auto;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
   font-size: 10px;
   color: var(--color-secondary);
   opacity: 0.85;
+}
+
+.wb-group-card__act,
+.wb-selection__act {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-secondary);
+  cursor: pointer;
+}
+
+.wb-group-card__act:active,
+.wb-selection__act:active {
+  background: var(--color-base-300);
+}
+
+.wb-group-card__act.is-danger:hover,
+.wb-selection__act.is-danger:hover {
+  color: var(--wb-rose-text);
 }
 
 .wb-subgroup-list {
@@ -1530,12 +1932,18 @@ function confirmPick() {
   font-weight: 700;
 }
 
+.wb-selection__sub.is-latest {
+  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  color: var(--wb-accent);
+}
+
 .wb-selection__time {
   font-size: 10.5px;
   color: var(--color-secondary);
 }
 
 .wb-selection__count {
+  flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
@@ -1544,32 +1952,117 @@ function confirmPick() {
   font-weight: 700;
 }
 
-.wb-selection__del {
-  margin-left: auto;
-  width: 24px;
-  height: 24px;
+/* 与组内更早记录号码完全相同时的提醒 */
+.wb-selection__dup {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--wb-gold) 55%, transparent);
+  color: var(--wb-gold-text);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wb-selection__actions {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* 号码改成按波色着色的胶囊：只在胶囊之间换行，不会把两位数从中间断开 */
+.wb-selection__nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 6px 0 0;
+  user-select: text;
+}
+
+.wb-rec-num {
+  min-width: 23px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  border-radius: 4px;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  text-align: center;
+}
+
+.wb-rec-num.is-red {
+  border-color: color-mix(in srgb, var(--wb-rose) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-rose) 14%, transparent);
+  color: var(--wb-rose-text);
+}
+
+.wb-rec-num.is-blue {
+  border-color: color-mix(in srgb, var(--wb-blue) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-blue) 14%, transparent);
+  color: var(--wb-blue-text);
+}
+
+.wb-rec-num.is-green {
+  border-color: color-mix(in srgb, var(--wb-green) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-green) 14%, transparent);
+  color: var(--wb-green-text);
+}
+
+/* 筛选条件回显：底部一行小标签，说明这批号码由哪些条件筛出 */
+.wb-selection__conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-base-300);
+}
+
+.wb-selection__conditions-title {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: var(--color-secondary);
+  opacity: 0.85;
+}
+
+/* 条件行开头的组内序号：筛选1、筛选2… */
+.wb-selection__cond-index {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  color: var(--wb-accent);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.wb-selection__cond {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
+  color: color-mix(in srgb, var(--wb-accent) 75%, var(--color-base-content));
+  font-size: 9.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.wb-selection__cond-more {
+  padding: 1px 6px;
+  border: 1px dashed var(--color-base-300);
+  border-radius: 999px;
   background: transparent;
   color: var(--color-secondary);
-  cursor: pointer;
-}
-
-.wb-selection__del:active {
-  background: var(--color-base-300);
-}
-
-.wb-selection__nums {
-  margin: 6px 0 0;
-  font-size: 12px;
+  font-family: inherit;
+  font-size: 9.5px;
   line-height: 1.5;
-  color: var(--color-base-content);
-  white-space: pre-wrap;
-  word-break: break-all;
-  user-select: text;
+  cursor: pointer;
 }
 
 .wb-scheme-save {
@@ -1730,6 +2223,22 @@ function confirmPick() {
   }
 }
 
+/* 375 及以下：收紧操作按钮，让波色统计与按钮仍能同处一行 */
+@media (max-width: 400px) {
+  .wb-action-btn {
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+
+  .wb-actions .wb-action-btn--lg {
+    padding: 0 12px;
+  }
+
+  .wb-wave-bar {
+    width: 40px;
+  }
+}
+
 @media (max-width: 360px) {
   .wb-view-tab {
     padding: 0 5px;
@@ -1738,11 +2247,6 @@ function confirmPick() {
 
   .wb-wave-legend {
     display: none;
-  }
-
-  .wb-action-btn {
-    padding: 0 6px;
-    font-size: 10.5px;
   }
 }
 </style>
