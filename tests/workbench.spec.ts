@@ -193,6 +193,25 @@ describe('useFilterWorkbench', () => {
     expect(even.count).toBe(0)
   })
 
+  it('合大小单独统计，不再恒为 0', () => {
+    const wb = useFilterWorkbench()
+    const sumSize = wb.distributions.value.find(g => g.key === 'sumSize')!
+    expect(sumSize.items.find(i => i.label === '合大')!.count).toBe(25)
+    expect(sumSize.items.find(i => i.label === '合小')!.count).toBe(24)
+  })
+
+  it('分布列出各分类号码，数量与号码数一致', () => {
+    const wb = useFilterWorkbench()
+    wb.toggleCondition('wave', '红波', 'include')
+    for (const group of wb.distributions.value) {
+      const total = group.items.reduce((sum, item) => sum + item.count, 0)
+      expect(total).toBe(wb.matchedNumbers.value.length)
+      for (const item of group.items) {
+        expect(item.numbers).toHaveLength(item.count)
+      }
+    }
+  })
+
   it('输出支持分隔符与条件说明', () => {
     const wb = useFilterWorkbench()
     wb.importPool([1, 2])

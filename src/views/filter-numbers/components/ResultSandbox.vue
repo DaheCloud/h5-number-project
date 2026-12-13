@@ -125,9 +125,68 @@ function reasonText(id: number): string {
   return reasons.map(describeReason).join('；')
 }
 
-const visibleDistributions = computed(() => props.distributions.filter(
-  group => group.items.some(item => item.count > 0),
-))
+const visibleDistributions = computed(() => props.distributions
+  // 数量为 0 的分类不占位：既无号码可看，条形也是空的
+  .map(group => ({ ...group, items: group.items.filter(item => item.count > 0) }))
+  .filter(group => group.items.length > 0))
+
+// ── 分组折叠：默认展开生肖与波色，其余收起；折叠状态跨刷新保留 ──
+
+const COLLAPSE_KEY = 'workbench-dist-collapsed-v1'
+const DEFAULT_OPEN = new Set(['zodiac', 'wave'])
+const SUMMARY_LIMIT = 6
+
+function loadCollapseOverrides(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, boolean> : {}
+  } catch {
+    return {}
+  }
+}
+
+const collapseOverrides = ref<Record<string, boolean>>(loadCollapseOverrides())
+
+function saveCollapseOverrides() {
+  try {
+    localStorage.setItem(COLLAPSE_KEY, JSON.stringify(collapseOverrides.value))
+  } catch {
+    // 隐私模式等场景下 localStorage 不可用，忽略即可
+  }
+}
+
+function isCollapsed(key: string): boolean {
+  return collapseOverrides.value[key] ?? !DEFAULT_OPEN.has(key)
+}
+
+function toggleGroup(key: string) {
+  collapseOverrides.value = { ...collapseOverrides.value, [key]: !isCollapsed(key) }
+  saveCollapseOverrides()
+}
+
+const allCollapsed = computed(() => visibleDistributions.value.every(group => isCollapsed(group.key)))
+
+function toggleAll() {
+  const collapse = !allCollapsed.value
+  const next = { ...collapseOverrides.value }
+  for (const group of visibleDistributions.value) next[group.key] = collapse
+  collapseOverrides.value = next
+  saveCollapseOverrides()
+}
+
+/** 收起时标题行只展示前几项的数量摘要，避免精确合数这类长列表撑爆标题 */
+function summaryItems(group: DistributionGroup) {
+  return group.items.slice(0, SUMMARY_LIMIT)
+}
+
+const numberById = computed(() => new Map(props.numbers.map(number => [number.id, number])))
+
+function numberTitle(id: number): string {
+  const number = numberById.value.get(id)
+  return number ? cellTitle(number) : String(id).padStart(2, '0')
+}
 </script>
 
 <template>
@@ -239,23 +298,57 @@ const visibleDistributions = computed(() => props.distributions.filter(
           <p class="wb-result-empty__hint">下方会指出冲突条件，移除其一即可恢复</p>
         </div>
         <template v-else>
+          <div class="wb-dist-toolbar">
+            <span class="wb-dist-toolbar__info">分布 · 命中 {{ matchedNumbers.length }} 码</span>
+            <button type="button" class="wb-dist-toolbar__btn" @click="toggleAll">
+              {{ allCollapsed ? '全部展开' : '全部收起' }}
+            </button>
+          </div>
+
           <div
             v-for="group in visibleDistributions"
             :key="group.key"
             class="wb-dist-group"
           >
-            <div class="wb-dist-group__title">{{ group.title }}</div>
-            <div class="wb-dist-rows">
+            <button
+              type="button"
+              class="wb-dist-group__head"
+              :aria-expanded="!isCollapsed(group.key)"
+              @click="toggleGroup(group.key)"
+            >
+              <span class="wb-dist-group__title">{{ group.title }}</span>
+              <span v-if="isCollapsed(group.key)" class="wb-dist-group__summary u-tabular">
+                <span
+                  v-for="item in summaryItems(group)"
+                  :key="item.key"
+                  class="wb-dist-group__summary-item"
+                  :class="item.hint ? `wb-text-${item.hint}` : ''"
+                >{{ item.label }} {{ item.count }}</span>
+                <span v-if="group.items.length > SUMMARY_LIMIT" class="wb-dist-group__summary-more">
+                  +{{ group.items.length - SUMMARY_LIMIT }}
+                </span>
+              </span>
+              <span
+                class="wb-dist-group__chevron icon-[tabler--chevron-down] size-3.5"
+                :class="{ 'is-collapsed': isCollapsed(group.key) }"
+              ></span>
+            </button>
+
+            <div
+              v-show="!isCollapsed(group.key)"
+              class="wb-dist-rows"
+              :class="{ 'is-grid': group.layout === 'grid' }"
+            >
               <div
                 v-for="item in group.items"
                 :key="item.key"
                 class="wb-dist-row"
-                :class="{ 'is-zero': item.count === 0 }"
               >
                 <span
                   class="wb-dist-row__label"
                   :class="item.hint ? `wb-text-${item.hint}` : ''"
                 >{{ item.label }}</span>
+                <span class="wb-dist-row__count u-tabular">{{ item.count }}</span>
                 <span class="wb-dist-row__bar">
                   <span
                     class="wb-dist-row__fill"
@@ -263,7 +356,28 @@ const visibleDistributions = computed(() => props.distributions.filter(
                     :style="{ width: `${item.pct}%` }"
                   ></span>
                 </span>
-                <span class="wb-dist-row__num u-tabular">{{ item.count }}</span>
+                <span class="wb-dist-row__nums">
+                  <button
+                    v-for="number in item.numbers"
+                    :key="number.id"
+                    type="button"
+                    class="wb-dist-num u-tabular"
+                    :class="[
+                      group.colorize ? `is-${number.hint}` : '',
+                      { 'wb-manual-lock': isLock(number.id), 'wb-just-added': addedIds.has(number.id) },
+                    ]"
+                    :title="numberTitle(number.id)"
+                    @click="onCellClick(number.id)"
+                    @contextmenu.prevent="onContextMenu(number.id)"
+                    @touchstart.passive="onPressStart(number.id)"
+                    @touchend="onPressEnd"
+                    @touchmove.passive="onPressEnd"
+                    @touchcancel="onPressEnd"
+                    @mousedown="onPressStart(number.id)"
+                    @mouseup="onPressEnd"
+                    @mouseleave="onPressEnd"
+                  >{{ number.label }}</button>
+                </span>
               </div>
             </div>
           </div>
@@ -652,44 +766,124 @@ const visibleDistributions = computed(() => props.distributions.filter(
 .wb-dist {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+.wb-dist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 0 2px;
+}
+
+.wb-dist-toolbar__info {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.wb-dist-toolbar__btn {
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid var(--color-base-300);
+  border-radius: 999px;
+  background: var(--color-base-200);
+  color: var(--color-secondary);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .wb-dist-group {
   border: 1px solid var(--color-base-300);
   border-radius: 8px;
   background: var(--color-base-200);
-  padding: 5px 8px;
+  padding: 4px 8px 6px;
+}
+
+.wb-dist-group__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .wb-dist-group__title {
-  margin-bottom: 4px;
+  flex-shrink: 0;
   font-size: 10.5px;
   font-weight: 600;
   color: var(--color-secondary);
 }
 
+/* 收起时的数量摘要：只留「标签 数量」，一眼看出分布 */
+.wb-dist-group__summary {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 7px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.wb-dist-group__summary-item {
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.wb-dist-group__summary-more {
+  white-space: nowrap;
+  opacity: 0.6;
+}
+
+.wb-dist-group__chevron {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-secondary);
+  transition: transform 0.15s ease;
+}
+
+.wb-dist-group__chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+
 .wb-dist-rows {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
+  margin-top: 3px;
 }
 
+/* 标签 + 数量 + 条形一行，号码另起一行 */
 .wb-dist-row {
   display: grid;
-  grid-template-columns: 34px 1fr 22px;
+  grid-template-columns: 34px 16px 1fr;
   align-items: center;
-  gap: 6px;
-}
-
-.wb-dist-row.is-zero {
-  opacity: 0.35;
+  column-gap: 5px;
+  row-gap: 3px;
 }
 
 .wb-dist-row__label {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--color-base-content);
+}
+
+.wb-dist-row__count {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--color-secondary);
 }
 
 .wb-dist-row__bar {
@@ -710,11 +904,92 @@ const visibleDistributions = computed(() => props.distributions.filter(
   background: var(--wb-accent, var(--color-primary));
 }
 
-.wb-dist-row__num {
-  text-align: right;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--color-secondary);
+/* 分布明细：直接列出该分类下的号码，可点按杀号、长按锁号 */
+.wb-dist-row__nums {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.wb-dist-num {
+  position: relative;
+  min-width: 22px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  border-radius: 4px;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.wb-dist-num:active {
+  transform: scale(0.92);
+}
+
+/* 两列紧凑网格（生肖）：去掉条形，号码与标签同行 */
+.wb-dist-rows.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+
+.wb-dist-rows.is-grid .wb-dist-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wb-dist-rows.is-grid .wb-dist-row__bar {
+  display: none;
+}
+
+.wb-dist-rows.is-grid .wb-dist-row__label {
+  flex-shrink: 0;
+  width: 13px;
+}
+
+.wb-dist-rows.is-grid .wb-dist-row__count {
+  flex-shrink: 0;
+  width: 10px;
+}
+
+.wb-dist-rows.is-grid .wb-dist-row__nums {
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+
+.wb-dist-rows.is-grid .wb-dist-num {
+  min-width: 20px;
+  padding: 0 2px;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+.wb-dist-num.is-red {
+  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 14%, transparent);
+  color: var(--wb-rose-text, #fda4af);
+}
+
+.wb-dist-num.is-blue {
+  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-blue, #3b82f6) 14%, transparent);
+  color: var(--wb-blue-text, #93c5fd);
+}
+
+.wb-dist-num.is-green {
+  border-color: color-mix(in srgb, var(--wb-green, #10b981) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-green, #10b981) 14%, transparent);
+  color: var(--wb-green-text, #6ee7b7);
 }
 
 .wb-dot-red { background: var(--wb-rose, #f43f5e); }

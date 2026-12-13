@@ -79,18 +79,34 @@ export interface WorkbenchNumber extends LotteryNumber {
   sumValue: number
 }
 
+/** 分布明细里列出的号码，hint 跟随号码自身波色 */
+export interface DistributionNumber {
+  id: number
+  label: string
+  hint: HintColor
+}
+
+/** rows：标签 + 条形 + 号码分行；grid：两列紧凑网格（生肖） */
+export type DistributionLayout = 'rows' | 'grid'
+
 export interface DistributionItem {
   key: string
   label: string
   count: number
+  /** 条形宽度（按组内最大数量归一化，0~100） */
   pct: number
   hint?: HintColor
+  /** 该分类下的命中号码，用于在分布视图里直接列出号码 */
+  numbers: DistributionNumber[]
 }
 
 export interface DistributionGroup {
   key: string
   title: string
   items: DistributionItem[]
+  layout: DistributionLayout
+  /** 号码胶囊是否按波色着色：仅波色、半波这类与颜色相关的分类 */
+  colorize: boolean
 }
 
 export const DIM_LABELS: Record<FilterDimension, string> = {
@@ -611,39 +627,59 @@ export function useFilterWorkbench() {
     order: string[],
     pick: (number: WorkbenchNumber) => string,
     hintOf?: (label: string) => HintColor | undefined,
+    options: { layout?: DistributionLayout; colorize?: boolean } = {},
   ): DistributionGroup {
     const counts = new Map<string, number>()
-    for (const label of order) counts.set(label, 0)
+    const buckets = new Map<string, DistributionNumber[]>()
+    for (const label of order) {
+      counts.set(label, 0)
+      buckets.set(label, [])
+    }
     for (const number of matchedNumbers.value) {
       const label = pick(number)
       counts.set(label, (counts.get(label) ?? 0) + 1)
+      buckets.get(label)?.push({ id: number.id, label: number.label, hint: number.wave.key })
     }
-    const total = matchedNumbers.value.length
+    // 条形按组内最大数量归一化：用总数做分母时每条都只有几个百分点，看不出组内差异
+    const maxCount = Math.max(0, ...order.map(label => counts.get(label) ?? 0))
     const items: DistributionItem[] = order.map((label) => {
       const count = counts.get(label) ?? 0
       return {
         key: label,
         label,
         count,
-        pct: total > 0 ? Math.round((count / total) * 100) : 0,
+        pct: maxCount > 0 ? Math.round((count / maxCount) * 100) : 0,
         hint: hintOf?.(label),
+        numbers: buckets.get(label) ?? [],
       }
     })
-    return { key, title, items }
+    return { key, title, items, layout: options.layout ?? 'rows', colorize: options.colorize ?? false }
+  }
+
+  const waveHint = (label: string): HintColor => {
+    if (label.startsWith('红')) return 'red'
+    if (label.startsWith('绿')) return 'green'
+    return 'blue'
   }
 
   const distributions = computed<DistributionGroup[]>(() => [
-    buildDistribution('波色', 'wave', ['红波', '绿波', '蓝波'], number => number.waveLabel, (label) => {
-      if (label === '红波') return 'red'
-      if (label === '绿波') return 'green'
-      return 'blue'
-    }),
+    // 生肖放在最前并用两列紧凑网格：每个肖恒为 4~5 码，进度条没有信息量
+    buildDistribution('生肖', 'zodiac', ZODIACS, number => number.zodiac.label, undefined, { layout: 'grid', colorize: true }),
+    buildDistribution('波色', 'wave', ['红波', '绿波', '蓝波'], number => number.waveLabel, waveHint, { colorize: true }),
     buildDistribution('单双', 'parity', ['单', '双'], number => number.parity),
     buildDistribution('大小', 'size', ['大', '小'], number => number.size),
+    buildDistribution('大小单双', 'combo', ['大单', '小单', '大双', '小双'], number => number.combo),
+    buildDistribution('半波', 'halfWave', ['红单', '红双', '绿单', '绿双', '蓝单', '蓝双'], number => number.halfWave, waveHint, { colorize: true }),
+    buildDistribution('五行', 'element', ['金', '木', '水', '火', '土'], number => number.wuxing.label),
     buildDistribution('头数', 'head', ['0头', '1头', '2头', '3头', '4头'], number => number.headLabel),
+    buildDistribution('尾数', 'tail', ['0尾', '1尾', '2尾', '3尾', '4尾', '5尾', '6尾', '7尾', '8尾', '9尾'], number => number.tailLabel),
     buildDistribution('尾大小', 'tailSize', ['尾大', '尾小'], number => number.tailSize),
-    buildDistribution('合数', 'sum', ['合单', '合双', '合大', '合小'], number => number.sumParityLabel),
-    buildDistribution('生肖', 'zodiac', ZODIACS, number => number.zodiac.label),
+    // 合单双与合大小是两个独立维度，拆开后各自的统计才正确
+    buildDistribution('合单双', 'sumParity', ['合单', '合双'], number => number.sumParityLabel),
+    buildDistribution('合大小', 'sumSize', ['合大', '合小'], number => number.sumSizeLabel),
+    buildDistribution('精确合数', 'exactSum', Array.from({ length: 13 }, (_, index) => `${index + 1}合`), number => number.exactSumLabel),
+    buildDistribution('门数', 'gate', ['1门', '2门', '3门', '4门', '5门'], number => number.men),
+    buildDistribution('段数', 'segment', ['1段', '2段', '3段', '4段', '5段', '6段', '7段'], number => number.duan),
   ])
 
   // ── 操作 ──
