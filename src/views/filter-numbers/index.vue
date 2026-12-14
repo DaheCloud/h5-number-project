@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { toast } from '@/utils/feedback'
 import type { SelectionGroup, Snapshot } from '@/stores/workbench'
 import {
+  DIM_LABELS,
   FILTER_TABS,
   useFilterWorkbench,
   type ActionMode,
@@ -374,6 +375,75 @@ const waveKeyById = computed(() => new Map(numbers.map(number => [number.id, num
 
 const logQuery = ref('')
 
+// ── 组内自定义号码：从每天的组头进入，标记后组内含该号码的记录高亮 ──
+
+/** 每组自定义号码：组 id -> 号码 */
+const groupHitNumbers = ref<Record<string, number>>({})
+const hitDialogGroupId = ref<string | null>(null)
+const hitDialogGroupLabel = ref('')
+const hitDialogInput = ref('')
+
+function groupHitNumber(groupId: string): number | null {
+  return groupHitNumbers.value[groupId] ?? null
+}
+
+function isHitItem(item: SelectionItemView, groupId: string): boolean {
+  const id = groupHitNumbers.value[groupId]
+  return id !== undefined && item.ids.includes(id)
+}
+
+function hitTextOf(groupId: string): string {
+  const id = groupHitNumbers.value[groupId]
+  return id === undefined ? '' : `命中 ${pad2(id)}`
+}
+
+/** 组头标记按钮的文案：未标记为「标记自定义号码」，已标记带上号码 */
+function hitButtonTitle(groupId: string): string {
+  const id = groupHitNumber(groupId)
+  return id === null ? '标记自定义号码' : `已标记号码 ${pad2(id)}，点击修改`
+}
+
+function onHitDialogInput(event: Event) {
+  const target = event.target as HTMLInputElement
+  hitDialogInput.value = target.value.replace(/\D/g, '').slice(0, 2)
+}
+
+function openHitDialog(group: SelectionGroupView) {
+  hitDialogGroupId.value = group.key
+  hitDialogGroupLabel.value = group.label
+  const current = groupHitNumbers.value[group.key]
+  hitDialogInput.value = current === undefined ? '' : pad2(current)
+}
+
+function closeHitDialog() {
+  hitDialogGroupId.value = null
+  hitDialogGroupLabel.value = ''
+  hitDialogInput.value = ''
+}
+
+function confirmHitDialog() {
+  const groupId = hitDialogGroupId.value
+  if (groupId === null) return
+  const value = Number(hitDialogInput.value)
+  if (!Number.isInteger(value) || value < 1 || value > 49) {
+    toast('请输入 01-49 的号码', 'error')
+    return
+  }
+  groupHitNumbers.value = { ...groupHitNumbers.value, [groupId]: value }
+  toast(`已标记号码 ${pad2(value)}`)
+  closeHitDialog()
+}
+
+function clearHitNumber() {
+  const groupId = hitDialogGroupId.value
+  if (groupId === null) return
+  const next = { ...groupHitNumbers.value }
+  delete next[groupId]
+  groupHitNumbers.value = next
+  toast('已清除号码标记')
+  closeHitDialog()
+}
+
 function recordMatches(group: SelectionGroupView, item: SelectionItemView, query: string): boolean {
   if (item.ids.some(id => pad2(id).includes(query))) return true
   if (item.conditions.some(cond => cond.toLowerCase().includes(query))) return true
@@ -389,16 +459,28 @@ const filteredGroups = computed<SelectionGroupView[]>(() => {
     .filter(group => group.items.length > 0)
 })
 
-/** 条件超过该数量时先只露前几项 */
+/** 条件超过该数量时，收起后只留前几项；默认全量展开 */
 const COND_PREVIEW = 4
-const expandedConds = ref<Set<string>>(new Set())
+const collapsedConds = ref<Set<string>>(new Set())
 
 function isCondsExpanded(id: string): boolean {
-  return expandedConds.value.has(id)
+  return !collapsedConds.value.has(id)
 }
 
 function visibleConditions(item: SelectionItemView): string[] {
   return isCondsExpanded(item.id) ? item.conditions : item.conditions.slice(0, COND_PREVIEW)
+}
+
+/** 条件标签只展示值：记录里存的是「生肖 +龙」这类带维度名的格式，这里裁掉维度名 */
+const COND_TITLES = new Set<string>([...Object.values(DIM_LABELS), '手动微调'])
+
+function condText(cond: string): string {
+  const space = cond.indexOf(' ')
+  if (space < 0) return cond
+  const title = cond.slice(0, space)
+  const rest = cond.slice(space + 1)
+  if (!COND_TITLES.has(title) || !/^[+−★×]/.test(rest)) return cond
+  return rest.startsWith('+') ? rest.slice(1) : rest
 }
 
 function hiddenCondCount(item: SelectionItemView): number {
@@ -406,10 +488,10 @@ function hiddenCondCount(item: SelectionItemView): number {
 }
 
 function toggleConds(id: string) {
-  const next = new Set(expandedConds.value)
+  const next = new Set(collapsedConds.value)
   if (next.has(id)) next.delete(id)
   else next.add(id)
-  expandedConds.value = next
+  collapsedConds.value = next
 }
 
 function copyRecord(item: SelectionItemView) {
@@ -865,6 +947,19 @@ function confirmPick() {
                     <button
                       type="button"
                       class="wb-group-card__act"
+                      :class="{ 'is-active': groupHitNumber(group.key) !== null }"
+                      :title="hitButtonTitle(group.key)"
+                      :aria-label="hitButtonTitle(group.key)"
+                      @click="openHitDialog(group)"
+                    >
+                      <span class="icon-[tabler--target-arrow] size-3.5"></span>
+                      <span v-if="groupHitNumber(group.key) !== null" class="wb-group-card__hit-num u-tabular">
+                        {{ pad2(groupHitNumber(group.key) ?? 0) }}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="wb-group-card__act"
                       title="复制本组号码"
                       aria-label="复制本组号码"
                       @click="copyGroup(group)"
@@ -883,13 +978,22 @@ function confirmPick() {
                   </header>
 
                   <ul class="wb-subgroup-list">
-                    <li v-for="item in group.items" :key="item.id" class="wb-selection">
+                    <li
+                      v-for="item in group.items"
+                      :key="item.id"
+                      class="wb-selection"
+                      :class="{ 'is-hit': isHitItem(item, group.key) }"
+                    >
                       <div class="wb-selection__head">
                         <span v-if="item.isLatest" class="wb-selection__sub is-latest">最新</span>
                         <span class="wb-selection__time u-tabular" :title="formatLogTimeFull(item.at)">
                           {{ formatLogTime(item.at) }}
                         </span>
                         <span class="wb-selection__count u-tabular">{{ item.ids.length }} 码</span>
+                        <span v-if="isHitItem(item, group.key)" class="wb-selection__hit" :title="hitTextOf(group.key)">
+                          <span class="icon-[tabler--target-arrow] size-3"></span>
+                          {{ hitTextOf(group.key) }}
+                        </span>
                         <span v-if="item.duplicateOf" class="wb-selection__dup" title="与组内更早的一条记录号码完全相同">
                           与 {{ item.duplicateOf }} 相同
                         </span>
@@ -928,13 +1032,13 @@ function confirmPick() {
                           v-for="id in item.ids"
                           :key="id"
                           class="wb-rec-num"
-                          :class="`is-${waveKeyById.get(id)}`"
+                          :class="[`is-${waveKeyById.get(id)}`, { 'is-hit': groupHitNumber(group.key) === id }]"
                         >{{ pad2(id) }}</span>
                       </p>
                       <div v-if="item.conditions.length" class="wb-selection__conditions">
                         <span class="wb-selection__cond-index">{{ item.subLabel }}</span>
                         <span class="wb-selection__conditions-title">筛选条件</span>
-                        <span v-for="cond in visibleConditions(item)" :key="cond" class="wb-selection__cond">{{ cond }}</span>
+                        <span v-for="cond in visibleConditions(item)" :key="cond" class="wb-selection__cond">{{ condText(cond) }}</span>
                         <button
                           v-if="item.conditions.length > COND_PREVIEW"
                           type="button"
@@ -953,6 +1057,38 @@ function confirmPick() {
           <div v-if="recordUndo" class="wb-sheet__undo">
             <span class="wb-sheet__undo-text">{{ recordUndo.message }}</span>
             <button type="button" class="wb-action-btn" @click="recordUndo.restore()">撤销</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 组内标记自定义号码：命中的筛选记录高亮 -->
+    <Teleport to="body">
+      <div v-if="hitDialogGroupId" class="wb-confirm-backdrop" @click="closeHitDialog">
+        <div class="wb-pick-confirm" role="dialog" aria-label="标记自定义号码" @click.stop>
+          <h2 class="wb-pick-confirm__title">标记号码 · {{ hitDialogGroupLabel }}</h2>
+          <p class="wb-pick-confirm__text">
+            输入 01-49 的号码，本组包含该号码的筛选记录会高亮显示。
+          </p>
+          <input
+            :value="hitDialogInput"
+            class="wb-hit-input u-tabular"
+            inputmode="numeric"
+            maxlength="2"
+            placeholder="01-49"
+            aria-label="自定义号码"
+            @input="onHitDialogInput"
+            @keyup.enter="confirmHitDialog"
+          />
+          <div class="wb-pick-confirm__actions">
+            <button
+              v-if="hitDialogGroupId && groupHitNumber(hitDialogGroupId) !== null"
+              type="button"
+              class="wb-action-btn"
+              @click="clearHitNumber"
+            >清除标记</button>
+            <button type="button" class="wb-action-btn" @click="closeHitDialog">取消</button>
+            <button type="button" class="wb-action-btn wb-action-btn--primary" @click="confirmHitDialog">确定</button>
           </div>
         </div>
       </div>
@@ -1512,6 +1648,28 @@ function confirmPick() {
   margin-top: 14px;
 }
 
+/* 自定义号码输入：弹窗里居中大字 */
+.wb-hit-input {
+  width: 100%;
+  height: 36px;
+  margin-top: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--color-base-300);
+  border-radius: 9px;
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-align: center;
+  outline: none;
+}
+
+.wb-hit-input:focus {
+  border-color: color-mix(in srgb, var(--wb-accent) 60%, transparent);
+}
+
 /* ── 冲突提示 ── */
 .wb-conflict {
   display: flex;
@@ -1759,9 +1917,7 @@ function confirmPick() {
   border-radius: 9px;
   background: var(--color-base-200);
   color: var(--color-secondary);
-}
-
-.wb-log-search__input {
+}.wb-log-search__input {
   flex: 1;
   min-width: 0;
   border: 0;
@@ -1895,6 +2051,22 @@ function confirmPick() {
   background: var(--color-base-300);
 }
 
+/* 组内已标记自定义号码时，图标按钮点亮并显示号码 */
+.wb-group-card__act.is-active {
+  width: auto;
+  padding: 0 6px;
+  gap: 3px;
+  color: var(--wb-accent);
+  background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
+}
+
+.wb-group-card__hit-num {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .wb-group-card__act.is-danger:hover,
 .wb-selection__act.is-danger:hover {
   color: var(--wb-rose-text);
@@ -1914,6 +2086,13 @@ function confirmPick() {
   border: 1px solid var(--color-base-300);
   border-radius: 9px;
   background: var(--color-base-100);
+}
+
+/* 包含自定义号码：整条记录描边高亮 */
+.wb-selection.is-hit {
+  border-color: var(--wb-accent);
+  box-shadow: 0 0 0 1px var(--wb-accent), 0 0 14px color-mix(in srgb, var(--wb-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--wb-accent) 5%, var(--color-base-100));
 }
 
 .wb-selection__head {
@@ -1950,6 +2129,22 @@ function confirmPick() {
   color: var(--wb-accent);
   font-size: 10px;
   font-weight: 700;
+}
+
+/* 命中自定义号码的标记 */
+.wb-selection__hit {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  color: var(--wb-accent);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* 与组内更早记录号码完全相同时的提醒 */
@@ -2011,6 +2206,14 @@ function confirmPick() {
   border-color: color-mix(in srgb, var(--wb-green) 45%, transparent);
   background: color-mix(in srgb, var(--wb-green) 14%, transparent);
   color: var(--wb-green-text);
+}
+
+/* 被标记的号码：描边 + 浅色底，突出但不刺眼（压过波色底色） */
+.wb-rec-num.is-hit {
+  border-color: var(--wb-accent);
+  background: color-mix(in srgb, var(--wb-accent) 22%, var(--color-base-200));
+  color: var(--wb-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wb-accent) 45%, transparent);
 }
 
 /* 筛选条件回显：底部一行小标签，说明这批号码由哪些条件筛出 */
