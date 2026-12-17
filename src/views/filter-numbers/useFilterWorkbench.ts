@@ -389,7 +389,7 @@ export function useFilterWorkbench() {
   store.restore()
 
   // Pinia setup store 会自动解包 ref：reactive 对象直接取用，ref 状态用 storeToRefs 保持响应式
-  const { manualKill, manualLock, pool, schemes, history, future, selectionGroups, selectionGroupLabels, comboStats } = storeToRefs(store)
+  const { manualKill, manualLock, pool, schemes, history, future, selectionGroups, selectionGroupLabels, groupHitNumbers, comboStats } = storeToRefs(store)
 
   const numbers: WorkbenchNumber[] = lotteryDataService.getAllNumbers().map(number => {
     const parity = number.oddAndEven === 'odd' ? '单' : '双'
@@ -950,6 +950,9 @@ export function useFilterWorkbench() {
     schemes,
     selectionGroups,
     selectionGroupLabels,
+    groupHitNumbers,
+    setGroupHitNumber: store.setGroupHitNumber,
+    clearGroupHitNumber: store.clearGroupHitNumber,
     stateOf,
     toggleCondition,
     toggleExclude,

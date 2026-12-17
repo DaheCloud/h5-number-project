@@ -281,4 +281,36 @@ describe('useFilterWorkbench', () => {
     expect(group.picks[0].conditions).toContain('波色 +红波')
     expect(group.picks[0].conditions).toContain('单双 −单')
   })
+
+  it('组的号码标记会持久化，重新载入后仍在', () => {
+    const store = useWorkbenchStore()
+    const group = store.addSelection([1, 2], 'auto')!
+
+    store.setGroupHitNumber(group.id, 25)
+    store.setGroupHitNumber(group.id, 50) // 越界号码忽略
+    expect(store.groupHitNumbers[group.id]).toBe(25)
+    expect(JSON.parse(localStorage.getItem('workbench-group-hit-numbers-v1') ?? '{}')).toEqual({ [group.id]: 25 })
+
+    // 模拟刷新：新建 store 后从 localStorage 恢复
+    setActivePinia(createPinia())
+    const reloaded = useWorkbenchStore()
+    reloaded.restore()
+    expect(reloaded.groupHitNumbers[reloaded.selectionGroups[0].id]).toBe(25)
+
+    reloaded.clearGroupHitNumber(reloaded.selectionGroups[0].id)
+    expect(reloaded.groupHitNumbers).toEqual({})
+    expect(JSON.parse(localStorage.getItem('workbench-group-hit-numbers-v1') ?? '{}')).toEqual({})
+  })
+
+  it('恢复时丢弃已不存在分组的号码标记', () => {
+    const store = useWorkbenchStore()
+    const group = store.addSelection([1, 2], 'auto')!
+    store.setGroupHitNumber(group.id, 7)
+    localStorage.setItem('workbench-group-hit-numbers-v1', JSON.stringify({ [group.id]: 7, 'ghost-group': 9 }))
+
+    setActivePinia(createPinia())
+    const reloaded = useWorkbenchStore()
+    reloaded.restore()
+    expect(reloaded.groupHitNumbers).toEqual({ [reloaded.selectionGroups[0].id]: 7 })
+  })
 })

@@ -79,6 +79,7 @@ const SELECTIONS_KEY = 'workbench-selections-v1'
 const SELECTION_GROUPS_KEY = 'workbench-selection-groups-v1'
 const COMBO_KEY = 'workbench-combo-stats-v1'
 const GROUP_NAMES_KEY = 'workbench-group-names-v1'
+const GROUP_HITS_KEY = 'workbench-group-hit-numbers-v1'
 const HISTORY_LIMIT = 50
 export const SELECTION_LIMIT = 50
 
@@ -150,6 +151,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
   const future = ref<Snapshot[]>([])
   const schemes = ref<Scheme[]>([])
   const selectionGroups = ref<SelectionGroup[]>([])
+  /** 每组标记的自定义号码：组 id -> 号码（1-49），用于在记录里高亮含该号码的筛选 */
+  const groupHitNumbers = ref<Record<string, number>>({})
   /** 常用组合使用次数与最近使用时间 */
   const comboStats = ref<Record<string, ComboStat>>({})
 
@@ -213,6 +216,30 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     } catch {
       // 同上
     }
+  }
+
+  function persistGroupHits() {
+    try {
+      localStorage.setItem(GROUP_HITS_KEY, JSON.stringify(groupHitNumbers.value))
+    } catch {
+      // 同上
+    }
+  }
+
+  /** 标记某组的自定义号码（1-49） */
+  function setGroupHitNumber(groupId: string, value: number) {
+    if (!Number.isInteger(value) || value < 1 || value > 49) return
+    groupHitNumbers.value = { ...groupHitNumbers.value, [groupId]: value }
+    persistGroupHits()
+  }
+
+  /** 清除某组的号码标记 */
+  function clearGroupHitNumber(groupId: string) {
+    if (!(groupId in groupHitNumbers.value)) return
+    const next = { ...groupHitNumbers.value }
+    delete next[groupId]
+    groupHitNumbers.value = next
+    persistGroupHits()
   }
 
   /** 记录一次常用组合的使用，用于按频次动态排序 */
@@ -500,6 +527,25 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     } catch {
       // 统计损坏时回退为空
     }
+    try {
+      const raw = localStorage.getItem(GROUP_HITS_KEY)
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          // 只保留仍然存在的组，避免删除后残留标记
+          const alive = new Set(selectionGroups.value.map(group => group.id))
+          const hits: Record<string, number> = {}
+          for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            if (!alive.has(key)) continue
+            if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 49) continue
+            hits[key] = value
+          }
+          groupHitNumbers.value = hits
+        }
+      }
+    } catch {
+      // 标记损坏时回退为空
+    }
   }
 
   watch(
@@ -722,6 +768,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     schemes,
     selectionGroups,
     selectionGroupLabels,
+    groupHitNumbers,
     comboStats,
     restore,
     makeSnapshot,
@@ -746,6 +793,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     deleteSelectionGroup,
     restoreSelections,
     renameSelectionGroup,
+    setGroupHitNumber,
+    clearGroupHitNumber,
     clearSelections,
     bumpCombo,
   }

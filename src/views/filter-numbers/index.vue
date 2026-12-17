@@ -45,6 +45,9 @@ const {
   schemes,
   selectionGroups,
   selectionGroupLabels,
+  groupHitNumbers,
+  setGroupHitNumber,
+  clearGroupHitNumber,
   stateOf,
   toggleCondition,
   toggleExclude,
@@ -376,9 +379,8 @@ const waveKeyById = computed(() => new Map(numbers.map(number => [number.id, num
 const logQuery = ref('')
 
 // ── 组内自定义号码：从每天的组头进入，标记后组内含该号码的记录高亮 ──
+// 号码标记由 store 持久化（groupHitNumbers），刷新或换页后仍在
 
-/** 每组自定义号码：组 id -> 号码 */
-const groupHitNumbers = ref<Record<string, number>>({})
 const hitDialogGroupId = ref<string | null>(null)
 const hitDialogGroupLabel = ref('')
 const hitDialogInput = ref('')
@@ -429,7 +431,7 @@ function confirmHitDialog() {
     toast('请输入 01-49 的号码', 'error')
     return
   }
-  groupHitNumbers.value = { ...groupHitNumbers.value, [groupId]: value }
+  setGroupHitNumber(groupId, value)
   toast(`已标记号码 ${pad2(value)}`)
   closeHitDialog()
 }
@@ -437,9 +439,7 @@ function confirmHitDialog() {
 function clearHitNumber() {
   const groupId = hitDialogGroupId.value
   if (groupId === null) return
-  const next = { ...groupHitNumbers.value }
-  delete next[groupId]
-  groupHitNumbers.value = next
+  clearGroupHitNumber(groupId)
   toast('已清除号码标记')
   closeHitDialog()
 }
