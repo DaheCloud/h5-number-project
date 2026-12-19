@@ -498,9 +498,49 @@ function copyRecord(item: SelectionItemView) {
   copyText(formatSelectionIds(item.ids, outputSeparator.value), `已复制 ${item.ids.length} 个号码`)
 }
 
-function copyGroup(group: SelectionGroupView) {
-  const ids = [...new Set(group.items.flatMap(item => item.ids))].sort((a, b) => a - b)
-  copyText(formatSelectionIds(ids, outputSeparator.value), `已复制本组 ${ids.length} 个号码`)
+// ── 组复制：点组头的复制先弹窗，二选一「共同存在号码」或「去重后号码」 ──
+
+type GroupCopyScope = 'common' | 'distinct'
+
+const copyDialogGroup = ref<SelectionGroupView | null>(null)
+const copyScope = ref<GroupCopyScope>('distinct')
+
+/** 去重后号码：组内所有记录的号码合并去重，升序 */
+function distinctIdsOf(group: SelectionGroupView | null): number[] {
+  if (!group) return []
+  return [...new Set(group.items.flatMap(item => item.ids))].sort((a, b) => a - b)
+}
+
+/** 共同存在号码：组内每条记录都包含的号码，升序 */
+function commonIdsOf(group: SelectionGroupView | null): number[] {
+  if (!group || group.items.length === 0) return []
+  return [...new Set(group.items.flatMap(item => item.ids))]
+    .filter(id => group.items.every(item => item.ids.includes(id)))
+    .sort((a, b) => a - b)
+}
+
+const copyDistinctIds = computed(() => distinctIdsOf(copyDialogGroup.value))
+const copyCommonIds = computed(() => commonIdsOf(copyDialogGroup.value))
+const copyDialogIds = computed(() => (copyScope.value === 'common' ? copyCommonIds.value : copyDistinctIds.value))
+const copyDialogPreview = computed(() => formatSelectionIds(copyDialogIds.value, outputSeparator.value))
+
+function openCopyDialog(group: SelectionGroupView) {
+  copyDialogGroup.value = group
+  copyScope.value = 'distinct'
+}
+
+function closeCopyDialog() {
+  copyDialogGroup.value = null
+}
+
+function confirmCopyGroup() {
+  if (copyDialogIds.value.length === 0) {
+    toast(copyScope.value === 'common' ? '本组没有共同存在的号码' : '当前没有可复制的号码', 'error')
+    return
+  }
+  const scopeLabel = copyScope.value === 'common' ? '共同存在' : '去重后'
+  copyText(copyDialogPreview.value, `已复制本组${scopeLabel} ${copyDialogIds.value.length} 个号码`)
+  closeCopyDialog()
 }
 
 function applyRecord(item: SelectionItemView) {
@@ -962,7 +1002,7 @@ function confirmPick() {
                       class="wb-group-card__act"
                       title="复制本组号码"
                       aria-label="复制本组号码"
-                      @click="copyGroup(group)"
+                      @click="openCopyDialog(group)"
                     >
                       <span class="icon-[tabler--copy] size-3.5"></span>
                     </button>
@@ -1089,6 +1129,48 @@ function confirmPick() {
             >清除标记</button>
             <button type="button" class="wb-action-btn" @click="closeHitDialog">取消</button>
             <button type="button" class="wb-action-btn wb-action-btn--primary" @click="confirmHitDialog">确定</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 组复制：选择复制「共同存在号码」或「去重后号码」 -->
+    <Teleport to="body">
+      <div v-if="copyDialogGroup" class="wb-confirm-backdrop" @click="closeCopyDialog">
+        <div class="wb-pick-confirm" role="dialog" aria-label="复制本组号码" @click.stop>
+          <h2 class="wb-pick-confirm__title">复制本组号码 · {{ copyDialogGroup.label }}</h2>
+          <p class="wb-pick-confirm__text">
+            本组共 <strong class="u-tabular">{{ copyDialogGroup.items.length }}</strong> 次筛选，选择要复制的范围。
+          </p>
+
+          <div class="wb-copy-scopes">
+            <button
+              type="button"
+              class="wb-copy-scope"
+              :class="{ 'is-on': copyScope === 'distinct' }"
+              :aria-pressed="copyScope === 'distinct'"
+              @click="copyScope = 'distinct'"
+            >
+              <span class="wb-copy-scope__name">去重后号码</span>
+              <span class="wb-copy-scope__count u-tabular">{{ copyDistinctIds.length }} 码</span>
+            </button>
+            <button
+              type="button"
+              class="wb-copy-scope"
+              :class="{ 'is-on': copyScope === 'common' }"
+              :aria-pressed="copyScope === 'common'"
+              @click="copyScope = 'common'"
+            >
+              <span class="wb-copy-scope__name">共同存在号码</span>
+              <span class="wb-copy-scope__count u-tabular">{{ copyCommonIds.length }} 码</span>
+            </button>
+          </div>
+
+          <pre class="wb-pick-confirm__nums u-tabular">{{ copyDialogPreview || '（无号码）' }}</pre>
+
+          <div class="wb-pick-confirm__actions">
+            <button type="button" class="wb-action-btn" @click="closeCopyDialog">取消</button>
+            <button type="button" class="wb-action-btn wb-action-btn--primary" @click="confirmCopyGroup">复制</button>
           </div>
         </div>
       </div>
@@ -1221,6 +1303,9 @@ function confirmPick() {
   --wb-blue-text: color-mix(in srgb, var(--wb-blue) 60%, var(--color-base-content));
   --wb-gold-text: color-mix(in srgb, var(--wb-gold) 65%, var(--color-base-content));
   --wb-rose-soft: color-mix(in srgb, var(--wb-rose) 16%, transparent);
+  /* 命中色：跟随主题的 --color-hit，不写死色值，换主题时自动跟着变 */
+  --wb-hit: var(--color-hit);
+  --wb-hit-text: color-mix(in srgb, var(--wb-hit) 70%, var(--color-base-content));
 }
 
 .wb-page {
@@ -1670,6 +1755,50 @@ function confirmPick() {
   border-color: color-mix(in srgb, var(--wb-accent) 60%, transparent);
 }
 
+/* ── 组复制弹窗：范围二选一 ── */
+.wb-copy-scopes {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wb-copy-scope {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--color-base-300);
+  border-radius: 9px;
+  background: var(--color-base-200);
+  color: var(--color-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-copy-scope.is-on {
+  border-color: color-mix(in srgb, var(--wb-accent) 58%, transparent);
+  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  color: var(--wb-accent);
+}
+
+.wb-copy-scope__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-copy-scope__count {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
 /* ── 冲突提示 ── */
 .wb-conflict {
   display: flex;
@@ -2088,11 +2217,32 @@ function confirmPick() {
   background: var(--color-base-100);
 }
 
-/* 包含自定义号码：整条记录描边高亮 */
+/* 包含自定义号码：整条记录不再加粗、不发光，只在四个角画命中色定位角标 */
 .wb-selection.is-hit {
-  border-color: var(--wb-accent);
-  box-shadow: 0 0 0 1px var(--wb-accent), 0 0 14px color-mix(in srgb, var(--wb-accent) 30%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 5%, var(--color-base-100));
+  position: relative;
+}
+
+/*
+ * 四角角标：沿卡片圆角画一圈 2px 命中色边，再用遮罩只保留四个角，
+ * 这样角标跟着圆角走，不会像直角线那样戳出卡片。
+ */
+.wb-selection.is-hit::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--wb-hit);
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) top left / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) top right / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 12px 12px no-repeat;
+  mask:
+    linear-gradient(#000 0 0) top left / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) top right / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 12px 12px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 12px 12px no-repeat;
 }
 
 .wb-selection__head {
@@ -2208,12 +2358,93 @@ function confirmPick() {
   color: var(--wb-green-text);
 }
 
-/* 被标记的号码：描边 + 浅色底，突出但不刺眼（压过波色底色） */
+/*
+ * 被标记的号码：去掉底色、保留波色描边，不加粗，只把号码字染成命中色，
+ * 正上方挂一个往下指的命中色光束三角，再沿边框跑一圈命中色流光。
+ */
 .wb-rec-num.is-hit {
-  border-color: var(--wb-accent);
-  background: color-mix(in srgb, var(--wb-accent) 22%, var(--color-base-200));
-  color: var(--wb-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wb-accent) 45%, transparent);
+  position: relative;
+  background: transparent;
+  color: var(--wb-hit-text);
+}
+
+/*
+ * 命中指示：从上往下指的光束三角，尖端落在号码顶边，轻微上下点动。
+ * 三角用边框画（不用 clip-path），这样 drop-shadow 的辉光不会被裁掉；
+ * 顶部用遮罩淡出，压到上一行号码时不会显得粘连。
+ */
+.wb-rec-num.is-hit::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 1px);
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 7px solid var(--wb-hit);
+  transform: translate(-50%, 0);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--wb-hit) 80%, transparent));
+  -webkit-mask: linear-gradient(to bottom, transparent 0%, #000 85%);
+  mask: linear-gradient(to bottom, transparent 0%, #000 85%);
+  pointer-events: none;
+  animation: wb-hit-point 1.2s ease-in-out infinite;
+}
+
+@keyframes wb-hit-point {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+
+  50% {
+    transform: translate(-50%, -2px);
+  }
+}
+
+/* 注册角度属性，conic-gradient 的起始角才能做插值，流光才是连续转动 */
+@property --wb-hit-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.wb-rec-num.is-hit::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--wb-hit-angle),
+    transparent 0deg 200deg,
+    color-mix(in srgb, var(--wb-hit) 55%, #fff) 345deg 360deg
+  );
+  /* 挖掉中间内容区，只留描边那一圈 */
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: wb-hit-orbit 1.4s linear infinite;
+}
+
+@keyframes wb-hit-orbit {
+  to {
+    --wb-hit-angle: 360deg;
+  }
+}
+
+/* 用户关闭动效时只留命中色号码字和静态三角，不转流光、不点动 */
+@media (prefers-reduced-motion: reduce) {
+  .wb-rec-num.is-hit::before {
+    animation: none;
+    content: none;
+  }
+
+  .wb-rec-num.is-hit::after {
+    animation: none;
+  }
 }
 
 /* 筛选条件回显：底部一行小标签，说明这批号码由哪些条件筛出 */

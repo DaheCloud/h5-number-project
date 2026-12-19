@@ -44,6 +44,8 @@
   --color-warning-content: #0f0f10;
   --color-error: #b71c1c;             /* 红波：深红宝石 */
   --color-error-content: #ffffff;
+  /* 命中色：被标记号码的专属色，运行时由主题预设覆盖 */
+  --color-hit: #e3b341;
   /* 圆角 */
   --radius-selector: 1rem;
   --radius-field: 0.5rem;

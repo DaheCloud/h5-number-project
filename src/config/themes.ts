@@ -44,6 +44,7 @@ export const themePresets: ThemePreset[] = [
       '--color-warning-content': '#0f0f10',
       '--color-error': '#b71c1c',             /* 红波：深红宝石 */
       '--color-error-content': '#ffffff',
+      '--color-hit': '#e3b341',               /* 命中色：柔金，冷青主色的互补色，低饱和不刺眼 */
     },
   },
   {
@@ -74,6 +75,7 @@ export const themePresets: ThemePreset[] = [
       '--color-warning-content': '#09090b',
       '--color-error': '#f43f5e',             /* Rose-500 玫瑰深红 */
       '--color-error-content': '#ffffff',
+      '--color-hit': '#e3b341',               /* 命中色：柔金，单色主题里唯一的暖色点缀 */
     },
   },
   {
@@ -103,6 +105,7 @@ export const themePresets: ThemePreset[] = [
       '--color-warning-content': '#ffffff',
       '--color-error': '#ef4444',
       '--color-error-content': '#ffffff',
+      '--color-hit': '#d97706',               /* 命中色：深琥珀，翠绿的互补暖色，浅底上够深 */
     },
   },
   {
@@ -133,6 +136,7 @@ export const themePresets: ThemePreset[] = [
       '--color-warning-content': '#ffffff',
       '--color-error': '#e11d48',             /* Rose-600 珊瑚红 */
       '--color-error-content': '#ffffff',
+      '--color-hit': '#e3b341',               /* 命中色：柔金，冷调底上的暖色对比 */
     },
   },
 ]
