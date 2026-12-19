@@ -113,9 +113,9 @@ onBeforeUnmount(clearTimer)
   justify-content: center;
   gap: 1px;
   padding: 0 2px;
-  border-radius: 9px;
-  border: 1px solid var(--color-base-300);
-  background: var(--color-base-200);
+  border-radius: var(--wb-r-md, 6px);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  background: var(--wb-panel-2, var(--color-base-200));
   color: var(--color-base-content);
   font-weight: 500;
   line-height: 1.1;
@@ -154,9 +154,9 @@ onBeforeUnmount(clearTimer)
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 2.5px;
+  height: 2px;
   width: 100%;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 4px 4px;
   background: var(--wb-rose, #f43f5e);
   transform-origin: left center;
   transform: scaleX(var(--wb-press, 0));
@@ -167,7 +167,7 @@ onBeforeUnmount(clearTimer)
   border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 55%, transparent);
 }
 
-/* 未选中时保留波色提示 */
+/* 未选中时保留波色提示：只给描边，不给底色 */
 .wb-hint-red {
   border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 32%, transparent);
   color: var(--wb-rose-text, #fda4af);
@@ -181,38 +181,41 @@ onBeforeUnmount(clearTimer)
   color: var(--wb-blue-text, #93c5fd);
 }
 
-/* 正选：默认跟随主色 */
+/*
+ * 正选：强调描边 + 内发光，不做实底填充。
+ * 内发光强度跟随主题的 --wb-glow，浅色主题下自动退化为纯描边。
+ */
 .wb-is-include {
-  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 18%, transparent);
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 12%, transparent);
   border-color: var(--wb-accent, var(--color-primary));
   color: var(--wb-accent, var(--color-primary));
   font-weight: 600;
-  box-shadow: 0 0 10px -4px color-mix(in srgb, var(--wb-accent, var(--color-primary)) 55%, transparent);
+  box-shadow: inset 0 0 10px -3px var(--wb-glow-edge, transparent);
 }
 
-/* 正选：波色按钮保留波色填充 */
+/* 正选：波色按钮用波色描边与内发光 */
 .wb-is-include.wb-hint-red {
-  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 22%, transparent);
+  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 12%, transparent);
   border-color: var(--wb-rose, #f43f5e);
   color: var(--wb-rose-text, #ffe4e6);
-  box-shadow: 0 0 10px -4px color-mix(in srgb, var(--wb-rose, #f43f5e) 65%, transparent);
+  box-shadow: inset 0 0 10px -3px color-mix(in srgb, var(--wb-rose, #f43f5e) var(--wb-glow, 0%), transparent);
 }
 .wb-is-include.wb-hint-green {
-  background: color-mix(in srgb, var(--wb-green, #10b981) 22%, transparent);
+  background: color-mix(in srgb, var(--wb-green, #10b981) 12%, transparent);
   border-color: var(--wb-green, #10b981);
   color: var(--wb-green-text, #d1fae5);
-  box-shadow: 0 0 10px -4px color-mix(in srgb, var(--wb-green, #10b981) 65%, transparent);
+  box-shadow: inset 0 0 10px -3px color-mix(in srgb, var(--wb-green, #10b981) var(--wb-glow, 0%), transparent);
 }
 .wb-is-include.wb-hint-blue {
-  background: color-mix(in srgb, var(--wb-blue, #3b82f6) 22%, transparent);
+  background: color-mix(in srgb, var(--wb-blue, #3b82f6) 12%, transparent);
   border-color: var(--wb-blue, #3b82f6);
   color: var(--wb-blue-text, #dbeafe);
-  box-shadow: 0 0 10px -4px color-mix(in srgb, var(--wb-blue, #3b82f6) 65%, transparent);
+  box-shadow: inset 0 0 10px -3px color-mix(in srgb, var(--wb-blue, #3b82f6) var(--wb-glow, 0%), transparent);
 }
 
 /* 反过滤：玫瑰红 + 删除线 + 右上角 − 角标 */
 .wb-is-exclude {
-  background: var(--wb-rose-soft, rgba(244, 63, 94, 0.16)) !important;
+  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 12%, transparent) !important;
   border-color: var(--wb-rose, #f43f5e) !important;
   color: var(--wb-rose-text, #fda4af) !important;
   font-weight: 600;
@@ -231,7 +234,7 @@ onBeforeUnmount(clearTimer)
   z-index: 1;
   width: 14px;
   height: 14px;
-  border-radius: 999px;
+  border-radius: var(--wb-r-sm, 4px);
   background: var(--wb-rose, #f43f5e);
   color: #fff;
   font-size: 11px;

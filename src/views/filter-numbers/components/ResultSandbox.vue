@@ -431,9 +431,9 @@ function numberTitle(id: number): string {
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 10px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-lg, 10px);
+  background: var(--wb-panel, var(--color-base-100));
   color: var(--color-base-content);
   cursor: pointer;
 }
@@ -473,10 +473,36 @@ function numberTitle(id: number): string {
 
 /* 整页滚动：结果区不再内部滚动，随页面展开 */
 .wb-result-panel {
+  position: relative;
   padding: 6px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 12px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-lg, 10px);
+  /* 极淡网格底纹：只铺在沙盘面板，透明度 ≤ 6% */
+  background:
+    linear-gradient(var(--wb-grid, transparent) 1px, transparent 1px) 0 0 / 100% 14px,
+    linear-gradient(90deg, var(--wb-grid, transparent) 1px, transparent 1px) 0 0 / 14px 100%,
+    var(--wb-panel, var(--color-base-100));
+}
+
+/* 四角角标：面板本身 overflow: hidden，角标画在内沿才不会被裁掉 */
+.wb-result-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 1px solid var(--wb-edge, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) top left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) top right / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 10px 10px no-repeat;
+  mask:
+    linear-gradient(#000 0 0) top left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) top right / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 10px 10px no-repeat;
 }
 
 .wb-view-sandbox {
@@ -500,9 +526,9 @@ function numberTitle(id: number): string {
   align-items: center;
   justify-content: center;
   gap: 1px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-sm, 4px);
+  background: var(--wb-panel-2, var(--color-base-200));
   color: var(--color-base-content);
   font-size: 12px;
   font-weight: 700;
@@ -525,41 +551,55 @@ function numberTitle(id: number): string {
   opacity: 0.72;
 }
 
+/*
+ * 命中格：填充压淡、描边提亮，靠亮边而不是实底表达"命中"。
+ * 外圈再叠一层模糊光晕（外发光 + 极淡内发光），让选中格像在发光；
+ * 强度跟随主题的 --wb-glow，浅色主题下自动消失，只留描边。
+ */
 .wb-hit-red {
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--wb-rose, #f43f5e) 28%, transparent),
-    color-mix(in srgb, var(--wb-rose, #f43f5e) 9%, transparent)
+    color-mix(in srgb, var(--wb-rose, #f43f5e) 16%, transparent),
+    color-mix(in srgb, var(--wb-rose, #f43f5e) 5%, transparent)
   );
-  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 78%, transparent);
+  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 92%, transparent);
   color: var(--wb-rose-text, #ffe4e6);
+  box-shadow:
+    0 0 10px -1px color-mix(in srgb, var(--wb-rose, #f43f5e) var(--wb-glow, 0%), transparent),
+    inset 0 0 8px -2px color-mix(in srgb, var(--wb-rose, #f43f5e) var(--wb-glow, 0%), transparent);
 }
 
 .wb-hit-blue {
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--wb-blue, #3b82f6) 28%, transparent),
-    color-mix(in srgb, var(--wb-blue, #3b82f6) 9%, transparent)
+    color-mix(in srgb, var(--wb-blue, #3b82f6) 16%, transparent),
+    color-mix(in srgb, var(--wb-blue, #3b82f6) 5%, transparent)
   );
-  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 80%, transparent);
+  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 92%, transparent);
   color: var(--wb-blue-text, #dbeafe);
+  box-shadow:
+    0 0 10px -1px color-mix(in srgb, var(--wb-blue, #3b82f6) var(--wb-glow, 0%), transparent),
+    inset 0 0 8px -2px color-mix(in srgb, var(--wb-blue, #3b82f6) var(--wb-glow, 0%), transparent);
 }
 
 .wb-hit-green {
   background: linear-gradient(
     155deg,
-    color-mix(in srgb, var(--wb-green, #10b981) 28%, transparent),
-    color-mix(in srgb, var(--wb-green, #10b981) 9%, transparent)
+    color-mix(in srgb, var(--wb-green, #10b981) 16%, transparent),
+    color-mix(in srgb, var(--wb-green, #10b981) 5%, transparent)
   );
-  border-color: color-mix(in srgb, var(--wb-green, #10b981) 78%, transparent);
+  border-color: color-mix(in srgb, var(--wb-green, #10b981) 92%, transparent);
   color: var(--wb-green-text, #d1fae5);
+  box-shadow:
+    0 0 10px -1px color-mix(in srgb, var(--wb-green, #10b981) var(--wb-glow, 0%), transparent),
+    inset 0 0 8px -2px color-mix(in srgb, var(--wb-green, #10b981) var(--wb-glow, 0%), transparent);
 }
 
+/* 落选格：只留发丝描边和淡数字，不再整体压到几乎看不见 */
 .wb-dimmed {
-  opacity: 0.16;
-  background: var(--color-base-100);
-  border-color: var(--color-base-300);
-  color: var(--color-secondary);
+  background: color-mix(in srgb, var(--color-base-100) 60%, transparent);
+  border-color: var(--wb-line, var(--color-base-300));
+  color: color-mix(in srgb, var(--color-secondary) 55%, transparent);
 }
 
 /* 号码池之外的号码：额外加虚线描边，和"被条件排除"区分开 */
@@ -603,7 +643,8 @@ function numberTitle(id: number): string {
 .wb-manual-lock {
   opacity: 1 !important;
   border: 1.5px solid var(--wb-gold, #f59e0b) !important;
-  box-shadow: 0 0 9px color-mix(in srgb, var(--wb-gold, #f59e0b) 38%, transparent),
+  /* 外发光跟随主题的 --wb-glow：浅色主题下只留描边和内发光 */
+  box-shadow: 0 0 9px color-mix(in srgb, var(--wb-gold, #f59e0b) var(--wb-glow, 0%), transparent),
     inset 0 0 6px color-mix(in srgb, var(--wb-gold, #f59e0b) 22%, transparent) !important;
 }
 
@@ -646,20 +687,20 @@ function numberTitle(id: number): string {
   margin: 0 0 5px;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
   color: var(--color-secondary);
 }
 
+/* 标识用短竖条而不是圆点，和整体的线框语言一致 */
 .wb-panel-caption__dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 999px;
+  width: 3px;
+  height: 10px;
   background: color-mix(in srgb, var(--color-base-content) 38%, transparent);
 }
 
 .wb-panel-caption__dot.is-matched {
   background: var(--wb-accent, var(--color-primary));
-  box-shadow: 0 0 6px color-mix(in srgb, var(--wb-accent, var(--color-primary)) 60%, transparent);
+  box-shadow: 0 0 6px var(--wb-glow-edge, transparent);
 }
 
 /* 仅命中：只列命中号码，用圆球和沙盘的方块网格拉开区别 */
@@ -707,36 +748,36 @@ function numberTitle(id: number): string {
 .wb-wave-red {
   background: radial-gradient(
     circle at 32% 26%,
-    color-mix(in srgb, var(--wb-rose, #f43f5e) 34%, var(--color-base-100)),
+    color-mix(in srgb, var(--wb-rose, #f43f5e) 22%, var(--color-base-100)),
     var(--color-base-100)
   );
-  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 85%, transparent);
+  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 92%, transparent);
   color: var(--wb-rose-text, #ffe4e6);
 }
 
 .wb-wave-blue {
   background: radial-gradient(
     circle at 32% 26%,
-    color-mix(in srgb, var(--wb-blue, #3b82f6) 34%, var(--color-base-100)),
+    color-mix(in srgb, var(--wb-blue, #3b82f6) 22%, var(--color-base-100)),
     var(--color-base-100)
   );
-  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 85%, transparent);
+  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 92%, transparent);
   color: var(--wb-blue-text, #dbeafe);
 }
 
 .wb-wave-green {
   background: radial-gradient(
     circle at 32% 26%,
-    color-mix(in srgb, var(--wb-green, #10b981) 34%, var(--color-base-100)),
+    color-mix(in srgb, var(--wb-green, #10b981) 22%, var(--color-base-100)),
     var(--color-base-100)
   );
-  border-color: color-mix(in srgb, var(--wb-green, #10b981) 85%, transparent);
+  border-color: color-mix(in srgb, var(--wb-green, #10b981) 92%, transparent);
   color: var(--wb-green-text, #d1fae5);
 }
 
 .wb-is-lock {
   border-color: var(--wb-gold, #f59e0b) !important;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--wb-gold, #f59e0b) 42%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--wb-gold, #f59e0b) var(--wb-glow, 0%), transparent);
 }
 
 .wb-result-empty {
@@ -786,9 +827,9 @@ function numberTitle(id: number): string {
 .wb-dist-toolbar__btn {
   height: 20px;
   padding: 0 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 999px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-sm, 4px);
+  background: transparent;
   color: var(--color-secondary);
   font-family: inherit;
   font-size: 10px;
@@ -797,9 +838,9 @@ function numberTitle(id: number): string {
 }
 
 .wb-dist-group {
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-md, 6px);
+  background: var(--wb-panel-2, var(--color-base-200));
   padding: 4px 8px 6px;
 }
 
@@ -889,14 +930,14 @@ function numberTitle(id: number): string {
 .wb-dist-row__bar {
   height: 5px;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-base-300);
+  border-radius: 2px;
+  background: var(--wb-line, var(--color-base-300));
 }
 
 .wb-dist-row__fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 2px;
   transition: width 0.2s ease;
 }
 
@@ -916,11 +957,11 @@ function numberTitle(id: number): string {
   position: relative;
   min-width: 22px;
   padding: 0 3px;
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
-  border-radius: 4px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, color-mix(in srgb, var(--color-base-content) 14%, transparent));
+  border-radius: var(--wb-r-sm, 4px);
+  background: transparent;
   color: var(--color-base-content);
-  font-family: inherit;
+  font-family: var(--wb-font-num, inherit);
   font-size: 10px;
   font-weight: 600;
   line-height: 15px;
@@ -975,20 +1016,20 @@ function numberTitle(id: number): string {
 }
 
 .wb-dist-num.is-red {
-  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-rose, #f43f5e) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 10%, transparent);
   color: var(--wb-rose-text, #fda4af);
 }
 
 .wb-dist-num.is-blue {
-  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-blue, #3b82f6) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-blue, #3b82f6) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-blue, #3b82f6) 10%, transparent);
   color: var(--wb-blue-text, #93c5fd);
 }
 
 .wb-dist-num.is-green {
-  border-color: color-mix(in srgb, var(--wb-green, #10b981) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-green, #10b981) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-green, #10b981) 55%, transparent);
+  background: color-mix(in srgb, var(--wb-green, #10b981) 10%, transparent);
   color: var(--wb-green-text, #6ee7b7);
 }
 
@@ -1009,7 +1050,7 @@ function numberTitle(id: number): string {
   gap: 4px;
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px dashed var(--color-base-300);
+  border-top: 1px dashed var(--wb-line, var(--color-base-300));
 }
 
 .wb-manual-strip__title {
@@ -1022,7 +1063,7 @@ function numberTitle(id: number): string {
   height: 20px;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--wb-r-sm, 4px);
   font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
@@ -1030,13 +1071,13 @@ function numberTitle(id: number): string {
 
 .wb-manual-pill.is-lock {
   border-color: color-mix(in srgb, var(--wb-gold, #f59e0b) 55%, transparent);
-  background: color-mix(in srgb, var(--wb-gold, #f59e0b) 16%, transparent);
+  background: color-mix(in srgb, var(--wb-gold, #f59e0b) 10%, transparent);
   color: var(--wb-gold-text, #fcd34d);
 }
 
 .wb-manual-pill.is-kill {
   border: 1px dashed color-mix(in srgb, var(--color-base-content) 30%, transparent);
-  background: var(--color-base-200);
+  background: transparent;
   color: var(--color-secondary);
   text-decoration: line-through;
 }
@@ -1047,5 +1088,10 @@ function numberTitle(id: number): string {
   font-size: 10.5px;
   line-height: 1.35;
   color: var(--color-secondary);
+}
+
+/* 号码统一等宽：数字列在网格里天然对齐 */
+.u-tabular {
+  font-family: var(--wb-font-num, inherit);
 }
 </style>

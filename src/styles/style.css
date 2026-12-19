@@ -96,6 +96,8 @@
  */
 @layer base {
   :root {
+    /* 科技感发光强度：默认按深色主题开启，运行时由主题预设覆盖（浅色主题为 0%） */
+    --wb-glow: 42%;
     /* 波色文字：与正文色混合，深色主题自动提亮、浅色主题自动加深 */
     --color-wave-red-text: color-mix(in srgb, var(--color-error) 60%, var(--color-base-content));
     --color-wave-green-text: color-mix(in srgb, var(--color-success) 60%, var(--color-base-content));

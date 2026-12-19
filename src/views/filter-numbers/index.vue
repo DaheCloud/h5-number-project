@@ -296,6 +296,8 @@ interface SelectionGroupView {
   /** 组内去重后的号码总数 */
   distinctCount: number
   items: SelectionItemView[]
+  /** 搜索时为组内记录总数（items 已被过滤）；未搜索时不设置 */
+  totalCount?: number
 }
 
 function dateKeyOf(at: number): string {
@@ -455,7 +457,11 @@ const filteredGroups = computed<SelectionGroupView[]>(() => {
   const query = logQuery.value.trim().toLowerCase()
   if (!query) return selectionGroupsView.value
   return selectionGroupsView.value
-    .map(group => ({ ...group, items: group.items.filter(item => recordMatches(group, item, query)) }))
+    .map(group => ({
+      ...group,
+      totalCount: group.items.length,
+      items: group.items.filter(item => recordMatches(group, item, query)),
+    }))
     .filter(group => group.items.length > 0)
 })
 
@@ -525,7 +531,8 @@ const copyDialogIds = computed(() => (copyScope.value === 'common' ? copyCommonI
 const copyDialogPreview = computed(() => formatSelectionIds(copyDialogIds.value, outputSeparator.value))
 
 function openCopyDialog(group: SelectionGroupView) {
-  copyDialogGroup.value = group
+  // 复制范围始终按整组计算：搜索只影响列表显示，不改变弹窗里「本组」的语义
+  copyDialogGroup.value = selectionGroupsView.value.find(item => item.key === group.key) ?? group
   copyScope.value = 'distinct'
 }
 
@@ -742,18 +749,6 @@ function confirmPick() {
               <strong class="u-tabular">{{ matchedNumbers.length }}</strong>
               <span>码</span>
             </div>
-            <div class="wb-wave-row">
-              <div class="wb-wave-bar">
-                <span class="wb-wave-seg is-red" :style="{ width: `${waveStats.redPct}%` }"></span>
-                <span class="wb-wave-seg is-blue" :style="{ width: `${waveStats.bluePct}%` }"></span>
-                <span class="wb-wave-seg is-green" :style="{ width: `${waveStats.greenPct}%` }"></span>
-              </div>
-              <div class="wb-wave-legend u-tabular">
-                <span class="is-red">红{{ waveStats.red }}</span>
-                <span class="is-blue">蓝{{ waveStats.blue }}</span>
-                <span class="is-green">绿{{ waveStats.green }}</span>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -781,6 +776,20 @@ function confirmPick() {
           <button type="button" class="wb-action-btn wb-action-btn--primary" @click="copyMatched">
             复制号码
           </button>
+        </div>
+      </div>
+
+      <!-- 波色分布：单独一整行，不挤占命中数与操作按钮所在的首行 -->
+      <div class="wb-wave-row">
+        <div class="wb-wave-bar">
+          <span class="wb-wave-seg is-red" :style="{ width: `${waveStats.redPct}%` }"></span>
+          <span class="wb-wave-seg is-blue" :style="{ width: `${waveStats.bluePct}%` }"></span>
+          <span class="wb-wave-seg is-green" :style="{ width: `${waveStats.greenPct}%` }"></span>
+        </div>
+        <div class="wb-wave-legend u-tabular">
+          <span class="is-red">红{{ waveStats.red }}</span>
+          <span class="is-blue">蓝{{ waveStats.blue }}</span>
+          <span class="is-green">绿{{ waveStats.green }}</span>
         </div>
       </div>
 
@@ -863,7 +872,7 @@ function confirmPick() {
     <!-- 选号确认：默认把当前命中结果整批加入 -->
     <Teleport to="body">
       <div v-if="showPickConfirm" class="wb-confirm-backdrop" @click="showPickConfirm = false">
-        <div class="wb-pick-confirm" role="dialog" aria-label="加入选择记录" @click.stop>
+        <div class="wb-pick-confirm wb-frame" role="dialog" aria-label="加入选择记录" @click.stop>
           <h2 class="wb-pick-confirm__title">加入选择记录</h2>
           <p class="wb-pick-confirm__text">
             当前命中 <strong class="u-tabular">{{ matchedNumbers.length }}</strong> 码，确认后加入今天的选择记录。
@@ -982,7 +991,10 @@ function confirmPick() {
                     </button>
                     <span class="wb-group-card__date u-tabular">{{ group.dateLabel }}</span>
                     <span class="wb-group-card__count u-tabular">
-                      {{ group.items.length }} 次筛选 · 共 {{ group.distinctCount }} 码
+                      <template v-if="group.totalCount && group.totalCount !== group.items.length">
+                        匹配 {{ group.items.length }}/{{ group.totalCount }} 次筛选 · 共 {{ group.distinctCount }} 码
+                      </template>
+                      <template v-else>{{ group.items.length }} 次筛选 · 共 {{ group.distinctCount }} 码</template>
                     </span>
                     <button
                       type="button"
@@ -1105,7 +1117,7 @@ function confirmPick() {
     <!-- 组内标记自定义号码：命中的筛选记录高亮 -->
     <Teleport to="body">
       <div v-if="hitDialogGroupId" class="wb-confirm-backdrop" @click="closeHitDialog">
-        <div class="wb-pick-confirm" role="dialog" aria-label="标记自定义号码" @click.stop>
+        <div class="wb-pick-confirm wb-frame" role="dialog" aria-label="标记自定义号码" @click.stop>
           <h2 class="wb-pick-confirm__title">标记号码 · {{ hitDialogGroupLabel }}</h2>
           <p class="wb-pick-confirm__text">
             输入 01-49 的号码，本组包含该号码的筛选记录会高亮显示。
@@ -1137,7 +1149,7 @@ function confirmPick() {
     <!-- 组复制：选择复制「共同存在号码」或「去重后号码」 -->
     <Teleport to="body">
       <div v-if="copyDialogGroup" class="wb-confirm-backdrop" @click="closeCopyDialog">
-        <div class="wb-pick-confirm" role="dialog" aria-label="复制本组号码" @click.stop>
+        <div class="wb-pick-confirm wb-frame" role="dialog" aria-label="复制本组号码" @click.stop>
           <h2 class="wb-pick-confirm__title">复制本组号码 · {{ copyDialogGroup.label }}</h2>
           <p class="wb-pick-confirm__text">
             本组共 <strong class="u-tabular">{{ copyDialogGroup.items.length }}</strong> 次筛选，选择要复制的范围。
@@ -1302,10 +1314,63 @@ function confirmPick() {
   --wb-green-text: color-mix(in srgb, var(--wb-green) 60%, var(--color-base-content));
   --wb-blue-text: color-mix(in srgb, var(--wb-blue) 60%, var(--color-base-content));
   --wb-gold-text: color-mix(in srgb, var(--wb-gold) 65%, var(--color-base-content));
-  --wb-rose-soft: color-mix(in srgb, var(--wb-rose) 16%, transparent);
   /* 命中色：跟随主题的 --color-hit，不写死色值，换主题时自动跟着变 */
   --wb-hit: var(--color-hit);
   --wb-hit-text: color-mix(in srgb, var(--wb-hit) 70%, var(--color-base-content));
+
+  /* ── 科技感材质层：半透明面板 + 发丝描边，颜色全部由主题变量派生 ── */
+  --wb-panel: color-mix(in srgb, var(--color-base-100) 88%, transparent);
+  --wb-panel-2: color-mix(in srgb, var(--color-base-200) 70%, transparent);
+  --wb-line: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  --wb-line-strong: color-mix(in srgb, var(--color-base-content) 28%, transparent);
+  --wb-grid: color-mix(in srgb, var(--color-base-content) 6%, transparent);
+  /* 强调只留主色一条线，派生两级透明度 */
+  --wb-edge: color-mix(in srgb, var(--wb-accent) 70%, transparent);
+  --wb-edge-soft: color-mix(in srgb, var(--wb-accent) 26%, transparent);
+  /* 发光强度由主题的 --wb-glow 控制：深色 42%，浅色 0%（浅底发光会显脏） */
+  --wb-glow-edge: color-mix(in srgb, var(--wb-accent) var(--wb-glow, 0%), transparent);
+
+  /* 形状：圆角整体收小，是科技感最明显的一条 */
+  --wb-r-sm: 4px;
+  --wb-r-md: 6px;
+  --wb-r-lg: 10px;
+
+  /* 数字等宽：中文回落到页面字体，避免中文掉进系统等宽字体 */
+  --wb-font-num:
+    ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas,
+    "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", system-ui, sans-serif;
+}
+
+/* 号码、时间、计数统一等宽，数字列天然对齐 */
+.wb-page .u-tabular,
+.wb-sheet-backdrop .u-tabular,
+.wb-confirm-backdrop .u-tabular {
+  font-family: var(--wb-font-num);
+}
+
+/* 四角角标框：沿圆角画一圈强调色边，再用遮罩只保留四个角 */
+.wb-frame {
+  position: relative;
+}
+
+.wb-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 1px solid var(--wb-edge);
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) top left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) top right / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 10px 10px no-repeat;
+  mask:
+    linear-gradient(#000 0 0) top left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) top right / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom left / 10px 10px no-repeat,
+    linear-gradient(#000 0 0) bottom right / 10px 10px no-repeat;
 }
 
 .wb-page {
@@ -1330,8 +1395,10 @@ function confirmPick() {
   gap: 5px;
   height: 46px;
   padding: 0 52px 0 8px;
-  border-bottom: 1px solid var(--color-base-300);
-  background: var(--page-bg);
+  border-bottom: 1px solid var(--wb-line);
+  /* 只有吸顶栏用毛玻璃：全页 backdrop-filter 在移动端会掉帧 */
+  background: color-mix(in srgb, var(--page-bg) 86%, transparent);
+  backdrop-filter: blur(10px);
 }
 
 .wb-back,
@@ -1343,7 +1410,7 @@ function confirmPick() {
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--wb-r-md);
   background: transparent;
   color: var(--color-secondary);
   cursor: pointer;
@@ -1353,13 +1420,13 @@ function confirmPick() {
 .wb-icon-btn {
   width: 28px;
   height: 28px;
-  border-color: var(--color-base-300);
-  background: var(--color-base-100);
+  border-color: var(--wb-line);
+  background: var(--wb-panel-2);
 }
 
 .wb-icon-btn.is-on {
-  border-color: color-mix(in srgb, var(--wb-accent) 58%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border-color: var(--wb-edge);
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
   color: var(--wb-accent);
 }
 
@@ -1370,8 +1437,15 @@ function confirmPick() {
 
 .wb-back:hover,
 .wb-icon-btn:hover {
-  background: var(--color-base-200);
+  background: var(--wb-panel-2);
   color: var(--color-base-content);
+}
+
+/* 已点亮（is-on）的图标按钮 hover 时保住强调底色，不退回普通底 */
+.wb-icon-btn.is-on:hover {
+  border-color: var(--wb-edge);
+  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  color: var(--wb-accent);
 }
 
 .wb-title {
@@ -1383,7 +1457,7 @@ function confirmPick() {
   white-space: nowrap;
   font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.06em;
 }
 
 .wb-view-pills {
@@ -1392,16 +1466,16 @@ function confirmPick() {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: var(--wb-panel-2);
 }
 
 .wb-view-tab {
   height: 24px;
   padding: 0 7px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   background: transparent;
   color: var(--color-secondary);
   font-size: 11px;
@@ -1410,9 +1484,11 @@ function confirmPick() {
   transition: background-color 0.14s ease, color 0.14s ease;
 }
 
+/* 选中态：透明底 + 底部光条，不做实心填充 */
 .wb-view-tab.is-active {
-  background: var(--color-base-300);
-  color: var(--wb-accent, var(--color-primary));
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
+  color: var(--wb-accent);
+  box-shadow: inset 0 -2px 0 var(--wb-accent);
 }
 
 .wb-more-wrap {
@@ -1427,8 +1503,8 @@ function confirmPick() {
   z-index: 60;
   min-width: 112px;
   padding: 4px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-lg);
   background: var(--color-base-100);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
 }
@@ -1437,7 +1513,7 @@ function confirmPick() {
   width: 100%;
   padding: 7px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   background: transparent;
   color: var(--color-base-content);
   font-size: 12px;
@@ -1446,14 +1522,14 @@ function confirmPick() {
 }
 
 .wb-more-menu button:hover {
-  background: var(--color-base-200);
+  background: var(--wb-panel-2);
 }
 
 .wb-more-count {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--color-base-300);
+  border-radius: var(--wb-r-sm);
+  border: 1px solid var(--wb-line);
   color: var(--color-secondary);
   font-size: 9.5px;
   font-weight: 700;
@@ -1462,17 +1538,17 @@ function confirmPick() {
 /* 整页滚动：结果栏随页面一起滚走，把剩余高度让给条件区 */
 .wb-toolbar {
   padding: 8px 10px 6px;
-  border-top: 1px solid var(--color-base-300);
-  border-bottom: 1px solid var(--color-base-300);
-  background: var(--color-base-100);
+  border-top: 1px solid var(--wb-line);
+  border-bottom: 1px solid var(--wb-line);
+  background: var(--wb-panel);
 }
 
+/* 首行永不换行：命中数与操作按钮同处一行，省下一整行高度 */
 .wb-toolbar-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* 窄屏放不下时整组操作按钮换到下一行，避免压住左侧波色统计 */
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
 }
 
@@ -1481,7 +1557,7 @@ function confirmPick() {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex-shrink: 0;
+  flex: 0 1 auto;
 }
 
 .wb-collapse-btn {
@@ -1491,9 +1567,9 @@ function confirmPick() {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-sm);
+  background: var(--wb-panel-2);
   color: var(--color-secondary);
   cursor: pointer;
 }
@@ -1514,28 +1590,30 @@ function confirmPick() {
   color: var(--color-secondary);
 }
 
+/* 命中数是工具栏唯一的主数字：等宽大字 + 强调色 */
 .wb-hit-count strong {
   font-size: 18px;
   line-height: 1;
   font-weight: 700;
-  color: var(--color-base-content);
+  color: var(--wb-accent);
 }
 
+/* 波色分布独占一行：条形铺满剩余宽度，右侧接数量图例 */
 .wb-wave-row {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .wb-wave-bar {
-  width: 48px;
+  flex: 1;
+  min-width: 24px;
   height: 6px;
-  flex-shrink: 0;
   display: flex;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-base-200);
+  border-radius: 2px;
+  background: var(--wb-line);
 }
 
 .wb-wave-seg {
@@ -1548,9 +1626,10 @@ function confirmPick() {
 .wb-wave-seg.is-green { background: var(--wb-green); }
 
 .wb-wave-legend {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   white-space: nowrap;
   font-size: 10px;
   font-weight: 500;
@@ -1565,10 +1644,11 @@ function confirmPick() {
   display: flex;
   align-items: center;
   gap: 4px;
-  /* 换行后仍靠右对齐 */
+  /* 统计区可收缩，按钮组始终贴右 */
   margin-left: auto;
 }
 
+/* 次要按钮：透明底 + 发丝线框，只有主操作才允许实心 */
 .wb-action-btn {
   height: 28px;
   display: inline-flex;
@@ -1576,14 +1656,20 @@ function confirmPick() {
   justify-content: center;
   gap: 3px;
   padding: 0 7px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-base-content);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: transform 0.1s ease, background-color 0.14s ease;
+  transition: transform 0.1s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+/* 通用 hover 只作用于线框按钮：主操作与危险态要保住各自的填充，否则深色字会糊在深色底上 */
+.wb-action-btn:not(.wb-action-btn--primary):not(.is-danger):hover {
+  background: var(--wb-panel-2);
+  border-color: var(--wb-line-strong);
 }
 
 .wb-action-btn:active {
@@ -1600,7 +1686,20 @@ function confirmPick() {
   background: var(--wb-accent);
   color: var(--wb-accent-ink);
   font-weight: 700;
-  box-shadow: 0 0 12px -3px color-mix(in srgb, var(--wb-accent) 65%, transparent);
+  /* 内侧一圈亮边 + 外发光：发光强度跟随主题的 --wb-glow，浅色主题自动为 0 */
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #fff 26%, transparent),
+    0 0 12px -3px var(--wb-glow-edge);
+}
+
+/* 主操作 hover：保持实心填充，只提亮一档并加强内亮边与外发光 */
+.wb-action-btn--primary:hover {
+  border-color: var(--wb-accent);
+  background: color-mix(in srgb, var(--wb-accent) 88%, #fff);
+  color: var(--wb-accent-ink);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #fff 38%, transparent),
+    0 0 14px -2px var(--wb-glow-edge);
 }
 
 /* 危险操作进入确认态（如「清空」的第二次点击） */
@@ -1609,6 +1708,12 @@ function confirmPick() {
   background: color-mix(in srgb, var(--wb-rose) 16%, transparent);
   color: var(--wb-rose-text);
   font-weight: 700;
+}
+
+.wb-action-btn.is-danger:hover {
+  border-color: var(--wb-rose);
+  background: color-mix(in srgb, var(--wb-rose) 24%, transparent);
+  color: var(--wb-rose-text);
 }
 
 /* 选号只加宽，高度和其他工具栏按钮保持一致 */
@@ -1632,8 +1737,9 @@ function confirmPick() {
   width: 100%;
   max-width: 400px;
   padding: 16px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 14px;
+  border: 1px solid var(--wb-line);
+  border-top: 1px solid var(--wb-edge);
+  border-radius: var(--wb-r-lg);
   background: var(--color-base-100);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
 }
@@ -1642,6 +1748,7 @@ function confirmPick() {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .wb-pick-confirm__text {
@@ -1677,9 +1784,9 @@ function confirmPick() {
 .wb-sep-option {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 7px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 11px;
   font-weight: 600;
@@ -1687,9 +1794,10 @@ function confirmPick() {
 }
 
 .wb-sep-option.is-on {
-  border-color: color-mix(in srgb, var(--wb-accent) 58%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border-color: var(--wb-edge);
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
   color: var(--wb-accent);
+  box-shadow: inset 0 -2px 0 var(--wb-accent);
 }
 
 .wb-sep-input {
@@ -1698,16 +1806,16 @@ function confirmPick() {
   max-width: 150px;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 7px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-base-content);
   font-size: 11.5px;
   outline: none;
 }
 
 .wb-sep-input:focus {
-  border-color: color-mix(in srgb, var(--wb-accent) 60%, transparent);
+  border-color: var(--wb-edge);
 }
 
 .wb-pick-confirm__nums {
@@ -1715,10 +1823,10 @@ function confirmPick() {
   max-height: 120px;
   overflow: auto;
   padding: 8px 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
-  font-family: inherit;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: var(--wb-panel-2);
+  font-family: var(--wb-font-num);
   font-size: 11.5px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -1739,11 +1847,11 @@ function confirmPick() {
   height: 36px;
   margin-top: 10px;
   padding: 0 12px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 9px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-base-content);
-  font-family: inherit;
+  font-family: var(--wb-font-num);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 3px;
@@ -1752,7 +1860,7 @@ function confirmPick() {
 }
 
 .wb-hit-input:focus {
-  border-color: color-mix(in srgb, var(--wb-accent) 60%, transparent);
+  border-color: var(--wb-edge);
 }
 
 /* ── 组复制弹窗：范围二选一 ── */
@@ -1771,9 +1879,9 @@ function confirmPick() {
   justify-content: space-between;
   gap: 6px;
   padding: 0 10px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 9px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -1781,9 +1889,10 @@ function confirmPick() {
 }
 
 .wb-copy-scope.is-on {
-  border-color: color-mix(in srgb, var(--wb-accent) 58%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border-color: var(--wb-edge);
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
   color: var(--wb-accent);
+  box-shadow: inset 0 -2px 0 var(--wb-accent);
 }
 
 .wb-copy-scope__name {
@@ -1808,8 +1917,9 @@ function confirmPick() {
   margin-top: 6px;
   padding: 5px 7px;
   border: 1px solid color-mix(in srgb, var(--wb-rose) 40%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--wb-rose) 10%, transparent);
+  border-left: 2px solid var(--wb-rose);
+  border-radius: var(--wb-r-md);
+  background: color-mix(in srgb, var(--wb-rose) 8%, transparent);
 }
 
 .wb-conflict__title {
@@ -1822,8 +1932,8 @@ function confirmPick() {
   height: 22px;
   padding: 0 7px;
   border: 1px solid color-mix(in srgb, var(--wb-rose) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-rose) 16%, transparent);
+  border-radius: var(--wb-r-sm);
+  background: transparent;
   color: var(--wb-rose-text);
   font-size: 10.5px;
   font-weight: 600;
@@ -1853,9 +1963,9 @@ function confirmPick() {
   height: 22px;
   margin-top: 4px;
   padding: 0 8px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-sm);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 10.5px;
   font-weight: 600;
@@ -1880,6 +1990,10 @@ function confirmPick() {
   opacity: 0.75;
 }
 
+/*
+ * 条件标签：方标 + 左侧 2px 色条表示类型，底色统一压到 10%，
+ * 靠色条和描边区分类型，而不是靠大面积填充。
+ */
 .wb-chip {
   flex-shrink: 0;
   height: 22px;
@@ -1888,42 +2002,48 @@ function confirmPick() {
   gap: 3px;
   padding: 0 6px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-left-width: 2px;
+  border-radius: var(--wb-r-sm);
   font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .wb-chip.is-include {
-  border-color: color-mix(in srgb, var(--wb-accent) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 15%, transparent);
+  border-color: color-mix(in srgb, var(--wb-accent) 40%, transparent);
+  border-left-color: var(--wb-accent);
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
   color: var(--wb-accent);
 }
 
 /* 反过滤条件：玫瑰色（表示"被规则排除"） */
 .wb-chip.is-exclude {
-  border-color: color-mix(in srgb, var(--wb-rose) 55%, transparent);
-  background: color-mix(in srgb, var(--wb-rose) 15%, transparent);
+  border-color: color-mix(in srgb, var(--wb-rose) 45%, transparent);
+  border-left-color: var(--wb-rose);
+  background: color-mix(in srgb, var(--wb-rose) 10%, transparent);
   color: var(--wb-rose-text);
 }
 
 /* 手动杀号：中性灰，与反过滤和红波都区分开 */
 .wb-chip.is-kill {
   border: 1px dashed color-mix(in srgb, var(--color-base-content) 30%, transparent);
-  background: var(--color-base-200);
+  border-left: 2px solid color-mix(in srgb, var(--color-base-content) 40%, transparent);
+  background: transparent;
   color: var(--color-secondary);
   text-decoration: line-through;
 }
 
 .wb-chip.is-lock {
-  border-color: color-mix(in srgb, var(--wb-gold) 50%, transparent);
-  background: color-mix(in srgb, var(--wb-gold) 15%, transparent);
+  border-color: color-mix(in srgb, var(--wb-gold) 45%, transparent);
+  border-left-color: var(--wb-gold);
+  background: color-mix(in srgb, var(--wb-gold) 10%, transparent);
   color: var(--wb-gold-text);
 }
 
 .wb-chip.is-pool {
-  border-color: color-mix(in srgb, var(--wb-blue) 50%, transparent);
-  background: color-mix(in srgb, var(--wb-blue) 15%, transparent);
+  border-color: color-mix(in srgb, var(--wb-blue) 45%, transparent);
+  border-left-color: var(--wb-blue);
+  background: color-mix(in srgb, var(--wb-blue) 10%, transparent);
   color: var(--wb-blue-text);
 }
 
@@ -1962,8 +2082,8 @@ function confirmPick() {
   max-height: 72vh;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--color-base-300);
-  border-radius: 16px 16px 0 0;
+  border-top: 1px solid var(--wb-edge);
+  border-radius: 12px 12px 0 0;
   background: var(--color-base-100);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1974,13 +2094,14 @@ function confirmPick() {
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--color-base-300);
+  border-bottom: 1px solid var(--wb-line);
 }
 
 .wb-sheet__title {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
 .wb-sheet__close {
@@ -1990,7 +2111,7 @@ function confirmPick() {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   background: transparent;
   color: var(--color-secondary);
   cursor: pointer;
@@ -2019,8 +2140,8 @@ function confirmPick() {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid var(--color-base-300);
-  background: var(--color-base-200);
+  border-top: 1px solid var(--wb-line);
+  background: var(--wb-panel-2);
 }
 
 .wb-sheet__undo-text {
@@ -2042,9 +2163,9 @@ function confirmPick() {
   height: 30px;
   margin-top: 10px;
   padding: 0 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 9px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-secondary);
 }.wb-log-search__input {
   flex: 1;
@@ -2067,9 +2188,9 @@ function confirmPick() {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 999px;
-  background: var(--color-base-300);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-sm);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 11px;
   line-height: 1;
@@ -2085,9 +2206,9 @@ function confirmPick() {
 
 /* 组：一天只有一个组，组内是当天多次确认的筛选记录 */
 .wb-group-card {
-  border: 1px solid var(--color-base-300);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--color-base-200) 60%, transparent);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-lg);
+  background: color-mix(in srgb, var(--color-base-200) 45%, transparent);
 }
 
 /* 组头吸顶：长组滚动时始终能看到组名与统计（父级不能有 overflow: hidden，否则吸顶失效） */
@@ -2099,8 +2220,8 @@ function confirmPick() {
   align-items: center;
   gap: 6px;
   padding: 7px 10px;
-  border-bottom: 1px solid var(--color-base-300);
-  border-radius: 11px 11px 0 0;
+  border-bottom: 1px solid var(--wb-line);
+  border-radius: 9px 9px 0 0;
   background: var(--color-base-200);
 }
 
@@ -2111,7 +2232,7 @@ function confirmPick() {
   padding: 2px 6px;
   margin-left: -6px;
   border: 1px dashed transparent;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm);
   background: transparent;
   font-size: 12px;
   font-weight: 700;
@@ -2132,8 +2253,8 @@ function confirmPick() {
   height: 24px;
   padding: 0 7px;
   margin-left: -6px;
-  border: 1px solid color-mix(in srgb, var(--wb-accent) 60%, transparent);
-  border-radius: 6px;
+  border: 1px solid var(--wb-edge);
+  border-radius: var(--wb-r-sm);
   background: var(--color-base-100);
   color: var(--color-base-content);
   font-size: 12px;
@@ -2154,6 +2275,10 @@ function confirmPick() {
 .wb-group-card__count {
   flex: 1;
   min-width: 0;
+  /* 搜索时文案变长，放不下就截断，不把组头撑成两行 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: right;
   font-size: 10px;
   color: var(--color-secondary);
@@ -2168,8 +2293,8 @@ function confirmPick() {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 0;
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--wb-r-sm);
   background: transparent;
   color: var(--color-secondary);
   cursor: pointer;
@@ -2177,7 +2302,7 @@ function confirmPick() {
 
 .wb-group-card__act:active,
 .wb-selection__act:active {
-  background: var(--color-base-300);
+  background: var(--wb-panel-2);
 }
 
 /* 组内已标记自定义号码时，图标按钮点亮并显示号码 */
@@ -2185,8 +2310,9 @@ function confirmPick() {
   width: auto;
   padding: 0 6px;
   gap: 3px;
+  border-color: var(--wb-edge-soft);
   color: var(--wb-accent);
-  background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
 }
 
 .wb-group-card__hit-num {
@@ -2212,8 +2338,8 @@ function confirmPick() {
 
 .wb-selection {
   padding: 7px 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 9px;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
   background: var(--color-base-100);
 }
 
@@ -2254,15 +2380,16 @@ function confirmPick() {
 .wb-selection__sub {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--color-base-300);
-  color: var(--color-base-content);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-sm);
+  color: var(--color-secondary);
   font-size: 9.5px;
   font-weight: 700;
 }
 
 .wb-selection__sub.is-latest {
-  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  border-color: var(--wb-edge-soft);
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
   color: var(--wb-accent);
 }
 
@@ -2274,8 +2401,9 @@ function confirmPick() {
 .wb-selection__count {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
+  border: 1px solid var(--wb-edge-soft);
+  border-radius: var(--wb-r-sm);
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
   color: var(--wb-accent);
   font-size: 10px;
   font-weight: 700;
@@ -2288,10 +2416,10 @@ function confirmPick() {
   align-items: center;
   gap: 3px;
   padding: 1px 7px;
-  border: 1px solid color-mix(in srgb, var(--wb-accent) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
-  color: var(--wb-accent);
+  border: 1px solid color-mix(in srgb, var(--wb-hit) 55%, transparent);
+  border-radius: var(--wb-r-sm);
+  background: transparent;
+  color: var(--wb-hit-text);
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
@@ -2301,7 +2429,7 @@ function confirmPick() {
 .wb-selection__dup {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--wb-r-sm);
   border: 1px dashed color-mix(in srgb, var(--wb-gold) 55%, transparent);
   color: var(--wb-gold-text);
   font-size: 9.5px;
@@ -2330,10 +2458,11 @@ function confirmPick() {
 .wb-rec-num {
   min-width: 23px;
   padding: 0 3px;
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
-  border-radius: 4px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-sm);
+  background: transparent;
   color: var(--color-base-content);
+  font-family: var(--wb-font-num);
   font-size: 11px;
   font-weight: 600;
   line-height: 17px;
@@ -2341,20 +2470,20 @@ function confirmPick() {
 }
 
 .wb-rec-num.is-red {
-  border-color: color-mix(in srgb, var(--wb-rose) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-rose) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-rose) 50%, transparent);
+  background: color-mix(in srgb, var(--wb-rose) 10%, transparent);
   color: var(--wb-rose-text);
 }
 
 .wb-rec-num.is-blue {
-  border-color: color-mix(in srgb, var(--wb-blue) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-blue) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-blue) 50%, transparent);
+  background: color-mix(in srgb, var(--wb-blue) 10%, transparent);
   color: var(--wb-blue-text);
 }
 
 .wb-rec-num.is-green {
-  border-color: color-mix(in srgb, var(--wb-green) 45%, transparent);
-  background: color-mix(in srgb, var(--wb-green) 14%, transparent);
+  border-color: color-mix(in srgb, var(--wb-green) 50%, transparent);
+  background: color-mix(in srgb, var(--wb-green) 10%, transparent);
   color: var(--wb-green-text);
 }
 
@@ -2455,7 +2584,7 @@ function confirmPick() {
   gap: 4px;
   margin: 6px 0 0;
   padding-top: 6px;
-  border-top: 1px dashed var(--color-base-300);
+  border-top: 1px dashed var(--wb-line);
 }
 
 .wb-selection__conditions-title {
@@ -2469,8 +2598,9 @@ function confirmPick() {
 .wb-selection__cond-index {
   flex-shrink: 0;
   padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border: 1px solid var(--wb-edge-soft);
+  border-radius: var(--wb-r-sm);
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
   color: var(--wb-accent);
   font-size: 9.5px;
   font-weight: 700;
@@ -2479,8 +2609,8 @@ function confirmPick() {
 
 .wb-selection__cond {
   padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
+  border-radius: var(--wb-r-sm);
+  background: color-mix(in srgb, var(--wb-accent) 8%, transparent);
   color: color-mix(in srgb, var(--wb-accent) 75%, var(--color-base-content));
   font-size: 9.5px;
   line-height: 1.6;
@@ -2489,8 +2619,8 @@ function confirmPick() {
 
 .wb-selection__cond-more {
   padding: 1px 6px;
-  border: 1px dashed var(--color-base-300);
-  border-radius: 999px;
+  border: 1px dashed var(--wb-line-strong);
+  border-radius: var(--wb-r-sm);
   background: transparent;
   color: var(--color-secondary);
   font-family: inherit;
@@ -2510,16 +2640,16 @@ function confirmPick() {
   min-width: 0;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-base-content);
   font-size: 12px;
   outline: none;
 }
 
 .wb-scheme-input:focus {
-  border-color: color-mix(in srgb, var(--wb-accent) 60%, transparent);
+  border-color: var(--wb-edge);
 }
 
 .wb-scheme-list {
@@ -2537,9 +2667,9 @@ function confirmPick() {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 9px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 10px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: var(--wb-panel-2);
 }
 
 .wb-scheme-item__meta {
@@ -2594,9 +2724,9 @@ function confirmPick() {
 .wb-output-option {
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 7px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 11px;
   font-weight: 600;
@@ -2604,9 +2734,10 @@ function confirmPick() {
 }
 
 .wb-output-option.is-on {
-  border-color: color-mix(in srgb, var(--wb-accent) 58%, transparent);
-  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  border-color: var(--wb-edge);
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
   color: var(--wb-accent);
+  box-shadow: inset 0 -2px 0 var(--wb-accent);
 }
 
 .wb-output-check {
@@ -2620,9 +2751,9 @@ function confirmPick() {
 
 .wb-output-preview {
   margin-top: 10px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 10px;
-  background: var(--color-base-200);
+  border: 1px solid var(--wb-line);
+  border-radius: var(--wb-r-md);
+  background: var(--wb-panel-2);
   padding: 7px 9px;
 }
 
@@ -2637,7 +2768,7 @@ function confirmPick() {
   margin: 0;
   max-height: 140px;
   overflow: auto;
-  font-family: inherit;
+  font-family: var(--wb-font-num);
   font-size: 11.5px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2657,7 +2788,7 @@ function confirmPick() {
   }
 }
 
-/* 375 及以下：收紧操作按钮，让波色统计与按钮仍能同处一行 */
+/* 400 及以下：收紧操作按钮，保证首行在窄屏也不换行 */
 @media (max-width: 400px) {
   .wb-action-btn {
     padding: 0 5px;
@@ -2667,9 +2798,20 @@ function confirmPick() {
   .wb-actions .wb-action-btn--lg {
     padding: 0 12px;
   }
+}
 
-  .wb-wave-bar {
-    width: 40px;
+/* 340 及以下：再压一档按钮间距与内边距，320 宽也能一行放下 */
+@media (max-width: 340px) {
+  .wb-actions {
+    gap: 3px;
+  }
+
+  .wb-action-btn {
+    padding: 0 4px;
+  }
+
+  .wb-actions .wb-action-btn--lg {
+    padding: 0 8px;
   }
 }
 
@@ -2677,10 +2819,6 @@ function confirmPick() {
   .wb-view-tab {
     padding: 0 5px;
     font-size: 10.5px;
-  }
-
-  .wb-wave-legend {
-    display: none;
   }
 }
 </style>

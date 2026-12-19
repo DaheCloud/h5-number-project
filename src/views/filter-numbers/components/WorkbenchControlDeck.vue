@@ -184,9 +184,9 @@ function onExclude(dim: FilterDimension, value: string) {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-md, 6px);
+  background: var(--wb-panel, var(--color-base-100));
 }
 
 .wb-mode-btn {
@@ -194,7 +194,7 @@ function onExclude(dim: FilterDimension, value: string) {
   height: 28px;
   padding: 0 11px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--wb-r-sm, 4px);
   background: transparent;
   color: var(--color-secondary);
   font-size: 11.5px;
@@ -204,16 +204,21 @@ function onExclude(dim: FilterDimension, value: string) {
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
+/* 选中态：透明底 + 底部光条 + 极淡外发光，不做实心填充 */
 .wb-mode-btn.is-include {
-  background: var(--wb-accent, var(--color-primary));
-  color: var(--wb-accent-ink, var(--color-primary-content));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--wb-accent, var(--color-primary)) 45%, transparent);
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 12%, transparent);
+  color: var(--wb-accent, var(--color-primary));
+  box-shadow:
+    inset 0 -2px 0 var(--wb-accent, var(--color-primary)),
+    0 0 10px -3px var(--wb-glow-edge, transparent);
 }
 
 .wb-mode-btn.is-exclude {
-  background: var(--wb-rose, #f43f5e);
-  color: #fff;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--wb-rose, #f43f5e) 50%, transparent);
+  background: color-mix(in srgb, var(--wb-rose, #f43f5e) 14%, transparent);
+  color: var(--wb-rose-text, #fda4af);
+  box-shadow:
+    inset 0 -2px 0 var(--wb-rose, #f43f5e),
+    0 0 10px -3px color-mix(in srgb, var(--wb-rose, #f43f5e) var(--wb-glow, 0%), transparent);
 }
 
 .wb-mode-meta {
@@ -244,9 +249,9 @@ function onExclude(dim: FilterDimension, value: string) {
 .wb-used-badge {
   flex-shrink: 0;
   padding: 2px 6px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-sm, 4px);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 10.5px;
   font-weight: 600;
@@ -268,9 +273,9 @@ function onExclude(dim: FilterDimension, value: string) {
   justify-content: center;
   gap: 2px;
   padding: 0 2px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 8px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-md, 6px);
+  background: var(--wb-panel, var(--color-base-100));
   color: var(--color-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -278,10 +283,12 @@ function onExclude(dim: FilterDimension, value: string) {
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
+/* 选中态：透明底 + 强调描边 + 底部光条 */
 .wb-tab.is-active {
-  background: var(--color-base-200);
-  border-color: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 58%, transparent);
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 10%, transparent);
+  border-color: var(--wb-edge, color-mix(in srgb, var(--wb-accent, var(--color-primary)) 58%, transparent));
   color: var(--color-base-content);
+  box-shadow: inset 0 -2px 0 var(--wb-accent, var(--color-primary));
 }
 
 .wb-tab__label {
@@ -327,8 +334,8 @@ function onExclude(dim: FilterDimension, value: string) {
   gap: 3px;
   height: 24px;
   padding: 0 9px;
-  border: 1px dashed var(--color-base-300);
-  border-radius: 999px;
+  border: 1px dashed var(--wb-line-strong, var(--color-base-300));
+  border-radius: var(--wb-r-sm, 4px);
   background: transparent;
   color: var(--color-secondary);
   font-size: 11px;
@@ -339,8 +346,8 @@ function onExclude(dim: FilterDimension, value: string) {
 
 .wb-quick-chip__count {
   padding: 0 4px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 18%, transparent);
+  border-radius: var(--wb-r-sm, 4px);
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 12%, transparent);
   color: var(--wb-accent, var(--color-primary));
   font-size: 9px;
   font-weight: 700;
@@ -350,8 +357,8 @@ function onExclude(dim: FilterDimension, value: string) {
 .wb-quick-chip:hover,
 .wb-quick-chip:active {
   border-style: solid;
-  border-color: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 55%, transparent);
-  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 12%, transparent);
+  border-color: var(--wb-edge, color-mix(in srgb, var(--wb-accent, var(--color-primary)) 55%, transparent));
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 10%, transparent);
   color: var(--wb-accent, var(--color-primary));
 }
 
@@ -360,9 +367,9 @@ function onExclude(dim: FilterDimension, value: string) {
   flex-shrink: 0;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--color-base-300);
-  border-radius: 6px;
-  background: var(--color-base-100);
+  border: 1px solid var(--wb-line, var(--color-base-300));
+  border-radius: var(--wb-r-sm, 4px);
+  background: transparent;
   color: var(--color-secondary);
   font-size: 10.5px;
   font-weight: 600;
@@ -370,9 +377,10 @@ function onExclude(dim: FilterDimension, value: string) {
 }
 
 .wb-only-active.is-on {
-  border-color: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 58%, transparent);
-  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 14%, transparent);
+  border-color: var(--wb-edge, color-mix(in srgb, var(--wb-accent, var(--color-primary)) 58%, transparent));
+  background: color-mix(in srgb, var(--wb-accent, var(--color-primary)) 10%, transparent);
   color: var(--wb-accent, var(--color-primary));
+  box-shadow: inset 0 -2px 0 var(--wb-accent, var(--color-primary));
 }
 
 .wb-only-active:disabled {
@@ -411,5 +419,10 @@ function onExclude(dim: FilterDimension, value: string) {
   .wb-mode-hint {
     display: none;
   }
+}
+
+/* 计数统一等宽 */
+.u-tabular {
+  font-family: var(--wb-font-num, inherit);
 }
 </style>
